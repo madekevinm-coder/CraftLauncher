@@ -1,16 +1,17 @@
 # Craft Launcher integration status
 
-## Engine source integrated
+## Engine source
 
 - Upstream engine: `AngelAuraMC/Amethyst-Android`
-- Pinned upstream commit: `9423d6054115767b56de7ed0b83ed18fc1eba3c2`
-- Integration method: recursive Git submodule at `engine/`
-- Upstream project contains the Android launcher module, JRE/LWJGL integration, Forge installer, AndroidNSBypass, SDL submodules, MioLibPatcher, and MobileGlues integration.
+- Pinned ref: `v3_openjdk`
+- Pinned commit: `9423d6054115767b56de7ed0b83ed18fc1eba3c2`
+- Fetch method: `scripts/fetch-engine.sh` clones the source and initializes all nested native submodules.
+- The upstream project contains the Android launcher, JRE/LWJGL integration, Forge installer, AndroidNSBypass, SDL, SDL2 compatibility, MioLibPatcher, and MobileGlues integration.
 - `MobileGlues-release.aar` is present in the upstream app's `libs/` directory.
-- Upstream JRE manager includes download support for Java 8, 17, 21, and 25; modern Minecraft versions can obtain a compatible runtime when required.
+- Upstream JRE manager supports downloading Java 8, 17, 21, and 25; the CI bootstrap downloads the JRE 8 artifact.
 - Upstream README lists Fabric and Forge mod-loader support.
 
-## Craft Launcher build configuration
+## Build configuration
 
 - CI JDK: 21
 - Android SDK platform: 37
@@ -18,7 +19,8 @@
 - ABI filter: arm64-v8a
 - Build task: `:app_pojavlauncher:assembleDebug`
 - App display label patched to Craft Launcher by `scripts/prepare-engine.sh`.
-- Debug APK is uploaded as a GitHub Actions artifact. A tag `v*` publishes that debug-signed APK to GitHub Releases.
+- Debug APK and SHA-256 checksum are uploaded as a GitHub Actions artifact.
+- A tag `v*` publishes the debug-signed APK to GitHub Releases.
 
 ## Not yet verified on a physical device
 
@@ -28,9 +30,10 @@
 - Online account skin displayed on the in-game player model.
 - Fabric/Forge mod installation and in-game loading.
 - Offline custom-skin injection.
+- The earlier WebView prototype is not yet merged into the native engine UI.
 
-Do not describe these device-level checks as passed until they have been executed on an ARM64 Android device.
+Do not describe these device-level checks as passed until executed on an ARM64 Android device.
 
 ## Licensing
 
-Amethyst is GNU LGPLv3 and MobileGlues is GNU LGPL-2.1. Keep their source references, license files, notices, and modification history available when distributing builds. Minecraft game assets are not included.
+Amethyst is GNU LGPLv3 and MobileGlues is GNU LGPL-2.1. Preserve their source references, license files, notices, and modification history when distributing builds. Minecraft game assets are not included.
