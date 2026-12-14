@@ -1,26 +1,35 @@
-# CraftLauncher
+# Craft Launcher
 
-**CraftLauncher** is an Android launcher project. This repository is the public project page for project information and downloadable APK releases.
+Android launcher project based on the Amethyst/PojavLauncher engine, with the Craft Launcher WebView home screen.
 
-## Download APK
+## Verified source-package facts
 
-Open **[Releases](https://github.com/madekevinm-coder/CraftLauncher/releases)** and download the APK attached to the latest release. If no release is available yet, the APK has not been published.
+The uploaded `CraftLauncher_DOWNLOAD.zip` contains an Android native project:
+- Android application module: `app_pojavlauncher`
+- Gradle wrapper: 9.6.1
+- Android Gradle Plugin: 9.3.1
+- Required JDK: 21
+- Android NDK: 27.3.13750724
+- ARM64 ABI filtering is configured.
+- Craft home page is packaged at `app_pojavlauncher/src/main/assets/index.html`.
+- The Craft home screen opens the native Amethyst launcher activity.
 
-## Build status
+## Build blockers
 
-The Android source project and its native dependencies must be available to the build workflow before an APK can be produced. A successful GitHub Actions run is required before publishing an APK.
+The uploaded archive is incomplete for a standalone build. The Git submodule contents for `androidnsbypass`, `SDL`, `sdl2-compat`, and `MobileGlues` are missing. The `androidnsbypass/` directory is empty even though Gradle includes it as a project dependency.
 
-## Project information
+No GL4ES shared library was found in the archive, and MobileGlues source is absent. A working renderer therefore cannot be claimed.
 
-- Repository: `madekevinm-coder/CraftLauncher`
-- Platform: Android
-- Architecture target: ARM64 (`arm64-v8a`)
-- Build system: Gradle / Android Gradle Plugin
+The archive also marks a complete Android build and on-device Minecraft launch as **not verified**. Java 21 ARM64 runtime is downloaded externally and is not bundled.
 
-## Build output
+## Build command
 
-The installable APK is published as a **GitHub Release asset**, not committed into the source tree. Build logs and intermediate artifacts belong to **Actions**.
+After restoring all required submodules and configuring Android SDK platform 37 + NDK 27.3.13750724 with JDK 21:
 
-## Disclaimer
+```bash
+./gradlew :app_pojavlauncher:assembleDebug
+```
 
-This is an independent community project and is not affiliated with Mojang or Microsoft.
+Expected debug APK output: `app_pojavlauncher/build/outputs/apk/debug/`.
+
+See [INTEGRATION_STATUS.md](INTEGRATION_STATUS.md) for the audit. This repository does not claim to contain a completed APK or a verified renderer build.
