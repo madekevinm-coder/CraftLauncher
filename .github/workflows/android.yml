@@ -1,23 +1,35 @@
-name: Android APK
+name: Craft Launcher Android APK
 
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
+      - integrate/amethyst-engine
     tags:
       - "v*"
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - name: Checkout source and submodules
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          fetch-depth: 0
+      - name: Download Craft Launcher build configuration (GitHub archive)
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          mkdir -p /tmp/craft-source
+          curl -fL -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/madekevinm-coder/CraftLauncher/zipball/${SOURCE_SHA}" \
+            -o /tmp/craft-source.zip
+          unzip -q /tmp/craft-source.zip -d /tmp/craft-source
+          SOURCE_DIR="$(find /tmp/craft-source -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -n "$SOURCE_DIR"
+          cp -a "$SOURCE_DIR"/. .
+          rm -rf /tmp/craft-source /tmp/craft-source.zip
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -26,31 +38,62 @@ jobs:
           java-version: "21"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
-      - name: Install Android NDK
+      - name: Install Android SDK and NDK
         run: |
-          sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;27.3.13750724"
+          sdkmanager "platforms;android-36.1" "build-tools;36.0.0" "ndk;27.3.13750724"
 
-      - name: Validate Gradle wrapper
+      - name: Fetch pinned Minecraft engine and native dependencies
         run: |
-          test -f gradlew
-          chmod +x gradlew
+          chmod +x scripts/fetch-engine.sh
+          bash scripts/fetch-engine.sh
+
+      - name: Download upstream JRE 8 bootstrap artifact
+        uses: dawidd6/action-download-artifact@v9
+        with:
+          workflow: build.yml
+          path: engine/app_pojavlauncher/src/main/assets/components/jre
+          workflow_conclusion: completed
+          repo: AngelAuraMC/angelauramc-openjdk-build
+          branch: buildjre8
+          name: jre8-pojav
+
+      - name: Prepare Craft Launcher branding and ARM64 build
+        run: |
+          chmod +x scripts/prepare-engine.sh
+          bash scripts/prepare-engine.sh
+          chmod +x engine/gradlew
+          chmod +x engine/scripts/languagelist_updater.sh
+          bash engine/scripts/languagelist_updater.sh
+          mkdir -p out
 
       - name: Build ARM64 debug APK
-        run: ./gradlew --no-daemon :app_pojavlauncher:assembleDebug
+        run: |
+          cd engine
+          ./gradlew --no-daemon :app_pojavlauncher:assembleDebug
+          cd ..
+          APK="$(find engine/app_pojavlauncher/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK"
+          cp "$APK" out/CraftLauncher-arm64-debug.apk
+          sha256sum out/CraftLauncher-arm64-debug.apk > out/CraftLauncher-arm64-debug.sha256
 
-      - name: Upload APK artifact
+      - name: Upload installable debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: CraftLauncher-debug-arm64
-          path: app_pojavlauncher/build/outputs/apk/debug/*.apk
+          name: CraftLauncher-arm64-debug
+          path: out/CraftLauncher-arm64-debug.*
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.ref == 'refs/heads/integrate/amethyst-engine'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: craftlauncher-v0.1.0
+          target_commitish: ${{ github.sha }}
+          name: CraftLauncher v0.1.0
           generate_release_notes: true
-          files: app_pojavlauncher/build/outputs/apk/debug/*.apk
+          files: |
+            out/CraftLauncher-arm64-debug.apk
+            out/CraftLauncher-arm64-debug.sha256
