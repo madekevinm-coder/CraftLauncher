@@ -17,10 +17,9 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - name: Checkout Craft Launcher and engine submodules
+      - name: Checkout Craft Launcher build configuration
         uses: actions/checkout@v4
         with:
-          submodules: recursive
           fetch-depth: 0
 
       - name: Set up JDK 21
@@ -35,6 +34,11 @@ jobs:
       - name: Install Android SDK and NDK
         run: |
           sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;27.3.13750724"
+
+      - name: Fetch pinned Minecraft engine and native dependencies
+        run: |
+          chmod +x scripts/fetch-engine.sh
+          bash scripts/fetch-engine.sh
 
       - name: Download upstream JRE 8 bootstrap artifact
         uses: dawidd6/action-download-artifact@v9
