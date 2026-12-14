@@ -1,41 +1,46 @@
 # Craft Launcher
 
-Android launcher project based on the Amethyst/PojavLauncher engine, with the Craft Launcher WebView home screen.
+Craft Launcher is being assembled on top of the Android Minecraft Java engine maintained by [AngelAuraMC/Amethyst-Android](https://github.com/AngelAuraMC/Amethyst-Android). The engine is pinned as the `engine` Git submodule; its source and nested native dependencies are fetched recursively during checkout.
 
-## Verified source-package facts
+## Integrated engine baseline
 
-The uploaded `CraftLauncher_DOWNLOAD.zip` contains an Android native project:
-- Android application module: `app_pojavlauncher`
-- Gradle wrapper: 9.6.1
-- Android Gradle Plugin: 9.3.1
-- Required JDK: 21
-- Android NDK: 27.3.13750724
-- ARM64 ABI filtering is configured.
-- Craft home page is packaged at `app_pojavlauncher/src/main/assets/index.html`.
-- The Craft home screen opens the native Amethyst launcher activity.
+- Android Minecraft Java launcher engine: Amethyst/PojavLauncher lineage.
+- Android ARM64 build target: `arm64-v8a`.
+- AndroidNSBypass, SDL, SDL2 compatibility layer, MioLibPatcher, and MobileGlues source are included through the upstream engine's recursive submodules.
+- The upstream app includes `MobileGlues-release.aar` and its renderer integration.
+- Fabric and Forge mod-loader support are present in the upstream launcher.
+- The launcher has a JRE manager. JRE 17/21/25 can be downloaded by the app from upstream Amethyst OpenJDK release assets when the selected Minecraft version requires them. CI also fetches the upstream JRE 8 bootstrap artifact.
+- The build script changes the visible application label to **Craft Launcher** and filters the APK to ARM64.
 
-## Build blockers
+## Build
 
-The uploaded archive is incomplete for a standalone build. The Git submodule contents for `androidnsbypass`, `SDL`, `sdl2-compat`, and `MobileGlues` are missing. The `androidnsbypass/` directory is empty even though Gradle includes it as a project dependency.
+Run **Actions → Craft Launcher Android APK → Run workflow**.
 
-No GL4ES shared library was found in the archive, and MobileGlues source is absent. A working renderer therefore cannot be claimed.
+The workflow:
+1. checks out this repository and all engine submodules;
+2. sets up JDK 21, Android SDK 37, and NDK 27.3.13750724;
+3. fetches the upstream JRE 8 bootstrap artifact;
+4. applies Craft Launcher branding and ARM64 ABI filtering;
+5. builds `:app_pojavlauncher:assembleDebug`;
+6. uploads `CraftLauncher-arm64-debug.apk` and its SHA-256 checksum.
 
-The archive also marks a complete Android build and on-device Minecraft launch as **not verified**. Java 21 ARM64 runtime is downloaded externally and is not bundled.
+Pushing a tag such as `v0.1.0` also publishes the resulting debug-signed APK as a GitHub Release asset. The debug APK is intended for sideload testing, not Play Store distribution.
 
-## GitHub Actions APK build
+## Runtime and compatibility notes
 
-The workflow is available at `.github/workflows/android.yml`. Run it from **Actions → Android APK → Run workflow** after the complete Android source and recursive submodules are committed. A successful run uploads the ARM64 debug APK as an artifact. Pushing a tag such as `v1.0.0` builds the APK and publishes it as a GitHub Release asset.
+- Minecraft game files are not bundled. Sign in with an account that owns Minecraft: Java Edition and let the launcher download the game files.
+- JRE 21 availability is implemented through the upstream runtime manager; the first launch of a version requiring it needs an internet connection and a runtime download.
+- MobileGlues is integrated in the upstream engine, but actual rendering on a particular GPU still requires device testing.
+- Upstream source advertises Fabric and Forge support. Individual mods remain version- and device-dependent.
+- Account-provided online skins are expected to follow the upstream authentication/profile flow. Offline custom-skin injection has not been independently implemented or verified.
 
-The workflow cannot build this repository until the actual Android project files (including `gradlew`, `settings.gradle` and the `app_pojavlauncher` module) are present on `main` and the required submodules resolve.
+## Upstream and licensing
 
-## Build command
+- Engine: [Amethyst-Android](https://github.com/AngelAuraMC/Amethyst-Android), GNU LGPLv3.
+- Renderer: [MobileGlues](https://github.com/MobileGL-Dev/MobileGlues-release), GNU LGPL-2.1.
+- JVM/runtime source and releases: [AngelAuraMC OpenJDK builds](https://github.com/AngelAuraMC/angelauramc-openjdk-build).
+- The engine is pinned to upstream commit `9423d6054115767b56de7ed0b83ed18fc1eba3c2`. Preserve upstream copyright and license notices when redistributing.
 
-After restoring all required submodules and configuring Android SDK platform 37 + NDK 27.3.13750724 with JDK 21:
+## Verification status
 
-```bash
-./gradlew :app_pojavlauncher:assembleDebug
-```
-
-Expected debug APK output: `app_pojavlauncher/build/outputs/apk/debug/`.
-
-See [INTEGRATION_STATUS.md](INTEGRATION_STATUS.md) for the audit. This repository does not claim to contain a completed APK or a verified renderer build.
+The source integration and CI workflow are committed on the `integrate/amethyst-engine` branch. An APK is **not yet verified** until the GitHub Actions workflow completes successfully and the resulting APK is installed and tested on an ARM64 Android device. Minecraft launch, MobileGlues rendering, online skin display, and Fabric/Forge mod loading still require on-device acceptance tests.
