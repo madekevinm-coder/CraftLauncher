@@ -17,5 +17,5 @@ git -C engine submodule update --init --recursive
 
 test -f engine/app_pojavlauncher/build.gradle
 test -f engine/app_pojavlauncher/libs/MobileGlues-release.aar
-test -f engine/androidnsbypass/CMakeLists.txt
+test -f engine/androidnsbypass/src/main/cpp/CMakeLists.txt
 echo "Pinned Amethyst engine and recursive native dependencies are ready."
