@@ -41,7 +41,7 @@ jobs:
 
       - name: Install Android SDK and NDK
         run: |
-          sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;27.3.13750724"
+          sdkmanager --channel=3 "platforms;android-37" "build-tools;36.0.0" "ndk;27.3.13750724"
 
       - name: Fetch pinned Minecraft engine and native dependencies
         working-directory: ${{ env.CRAFT_ROOT }}
