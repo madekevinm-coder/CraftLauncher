@@ -22,6 +22,12 @@ No GL4ES shared library was found in the archive, and MobileGlues source is abse
 
 The archive also marks a complete Android build and on-device Minecraft launch as **not verified**. Java 21 ARM64 runtime is downloaded externally and is not bundled.
 
+## GitHub Actions APK build
+
+The workflow is available at `.github/workflows/android.yml`. Run it from **Actions → Android APK → Run workflow** after the complete Android source and recursive submodules are committed. A successful run uploads the ARM64 debug APK as an artifact. Pushing a tag such as `v1.0.0` builds the APK and publishes it as a GitHub Release asset.
+
+The workflow cannot build this repository until the actual Android project files (including `gradlew`, `settings.gradle` and the `app_pojavlauncher` module) are present on `main` and the required submodules resolve.
+
 ## Build command
 
 After restoring all required submodules and configuring Android SDK platform 37 + NDK 27.3.13750724 with JDK 21:
