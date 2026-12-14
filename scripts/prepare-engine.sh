@@ -29,6 +29,10 @@ for old, new in replacements.items():
     if old in text:
         text = text.replace(old, new)
 
+if text.count("compileSdk = 37") != 1:
+    raise SystemExit("Unexpected upstream compileSdk; refusing to patch SDK level.")
+text = text.replace("compileSdk = 37", "compileSdk = 36", 1)
+
 needle = "versionName getVersionName()"
 if text.count(needle) != 1:
     raise SystemExit("Unexpected upstream Gradle layout; refusing to patch ABI settings.")
