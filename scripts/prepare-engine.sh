@@ -25,6 +25,8 @@ replacements = {
         'resValue \'string\', \'application_package\', \'com.madekevinm.craftlauncher\'',
     'resValue \'string\', \'storageProviderAuthorities\', \'org.angelauramc.amethyst.scoped.gamefolder.debug\'':
         'resValue \'string\', \'storageProviderAuthorities\', \'com.madekevinm.craftlauncher.scoped.gamefolder.debug\'',
+    'resValue \'string\', \'shareProviderAuthority\', \'org.angelauramc.amethyst.scoped.controlfolder.debug\':
+        'resValue \'string\', \'shareProviderAuthority\', \'com.madekevinm.craftlauncher.scoped.controlfolder.debug\',
     'resValue \'string\', \'storageProviderAuthorities\', \'org.angelauramc.amethyst.scoped.gamefolder\'':
         'resValue \'string\', \'storageProviderAuthorities\', \'com.madekevinm.craftlauncher.scoped.gamefolder\'',
     'resValue "string", "app_name", "Amethyst (Debug)"':
@@ -48,6 +50,7 @@ required = [
     'resValue "string", "app_name", "CraftLauncher"',
     'resValue "string", "app_short_name", "CraftLauncher"',
     'resValue \'string\', \'storageProviderAuthorities\', \'com.madekevinm.craftlauncher.scoped.gamefolder.debug\'',
+    'resValue \'string\', \'shareProviderAuthority\', \'com.madekevinm.craftlauncher.scoped.controlfolder.debug\',
     'resValue \'string\', \'storageProviderAuthorities\', \'com.madekevinm.craftlauncher.scoped.gamefolder\'',
 ]
 for value in required:
