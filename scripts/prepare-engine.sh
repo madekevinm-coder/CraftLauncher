@@ -31,7 +31,15 @@ for old, new in replacements.items():
 
 if text.count("compileSdk = 37") != 1:
     raise SystemExit("Unexpected upstream compileSdk; refusing to patch SDK level.")
-text = text.replace("compileSdk = 37", "compileSdk = 36", 1)
+text = text.replace(
+    "compileSdk = 37",
+    """compileSdk {
+        version = release(36) {
+            it.minorApiLevel = 1
+        }
+    }""",
+    1
+)
 
 needle = "versionName getVersionName()"
 if text.count(needle) != 1:
