@@ -50,9 +50,11 @@ imports = [
     "import net.kdt.pojavlaunch.value.launcherprofiles.MinecraftProfile;",
     "import org.json.JSONObject;",
 ]
-for imp in imports:
-    if imp not in source:
-        source = source.replace("import android.app.Activity;", "import android.app.Activity;\n" + imp, 1)
+package_line = "package net.kdt.pojavlaunch;"
+if package_line not in source:
+    raise SystemExit("LauncherActivity package declaration not found.")
+missing_imports = [imp for imp in imports if imp not in source]
+source = source.replace(package_line, package_line + "\n\n" + "\n".join(missing_imports), 1)
 
 field_anchor = "public static final String SETTING_FRAGMENT_TAG = \"SETTINGS_FRAGMENT\";"
 fields = r'''
