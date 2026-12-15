@@ -35,6 +35,34 @@ for path in Path("engine").rglob("*"):
 print(f"Pinned {patched} Android Gradle Plugin declaration(s) to 9.3.3.")
 PY
 
+# Google Maven publishes the AGP implementation artifact, but plugin-marker
+# resolution can fail in this upstream build. Map Android plugin IDs directly
+# to the published implementation module.
+python3 - <<'PY'
+from pathlib import Path
+
+path = Path("engine/settings.gradle")
+text = path.read_text()
+needle = "pluginManagement {"
+block = """pluginManagement {
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == "com.android.application" ||
+                requested.id.id == "com.android.library") {
+                useModule("com.android.tools.build:gradle:\${requested.version}")
+            }
+        }
+    }
+"""
+if text.count(needle) != 1:
+    raise SystemExit("Unexpected engine/settings.gradle pluginManagement layout.")
+text = text.replace(needle, block, 1)
+if "com.android.tools.build:gradle:\${requested.version}" not in text:
+    raise SystemExit("AGP implementation mapping verification failed.")
+path.write_text(text)
+print("Configured direct AGP implementation resolution through Google Maven.")
+PY
+
 python3 - "$ENGINE_GRADLE" <<'PY'
 from pathlib import Path
 import sys
