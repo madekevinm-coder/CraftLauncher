@@ -14,7 +14,7 @@ from pathlib import Path
 import re
 
 pattern = re.compile(
-    r"""(id\s+['"]com\.android\.(?:application|library)['"]\s+version\s+['"])9\.3\.1(['"])"""
+    r"""(id\s+['"]com\.android\.(?:application|library)['"]\s+version\s+['"])[^'"]+(['"])"""
 )
 patched = 0
 for path in Path("engine").rglob("*"):
@@ -30,9 +30,13 @@ if patched < 2:
 for path in Path("engine").rglob("*"):
     if path.is_file() and path.suffix in (".gradle", ".kts"):
         data = path.read_text(errors="replace")
-        if re.search(r"""id\s+['"]com\.android\.(?:application|library)['"]\s+version\s+['"]9\.3\.1['"]""", data):
-            raise SystemExit(f"Stale AGP 9.3.1 declaration remains in {path}.")
-print(f"Pinned {patched} Android Gradle Plugin declaration(s) to 9.3.1.")
+        matches = re.findall(
+            r"""id\s+['"]com\.android\.(?:application|library)['"]\s+version\s+['"]([^'"]+)['"]""",
+            data
+        )
+        if any(version != "9.3.1" for version in matches):
+            raise SystemExit(f"Unexpected Android Gradle Plugin version remains in {path}: {matches}")
+print(f"Verified {patched} Android Gradle Plugin declaration(s) at version 9.3.1.")
 PY
 
 # Google Maven publishes the AGP implementation artifact, but plugin-marker
