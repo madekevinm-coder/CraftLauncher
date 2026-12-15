@@ -14,6 +14,12 @@ import sys
 path = Path(sys.argv[1])
 text = path.read_text()
 
+# Keep the upstream Java namespace intact, but give the installed application
+# its own CraftLauncher package identity and authorities.
+text = text.replace(
+    'applicationId "org.angelauramc.amethyst"',
+    'applicationId "com.madekevinm.craftlauncher"'
+)
 replacements = {
     'resValue "string", "app_name", "Amethyst (Debug)"':
         'resValue "string", "app_name", "Craft Launcher"',
@@ -23,11 +29,19 @@ replacements = {
         'resValue "string", "app_name", "Craft Launcher"',
     'resValue "string", "app_short_name", "Amethyst"':
         'resValue "string", "app_short_name", "Craft Launcher"',
+    "'org.angelauramc.amethyst.debug'":
+        "'com.madekevinm.craftlauncher.debug'",
+    "'org.angelauramc.amethyst'":
+        "'com.madekevinm.craftlauncher'",
+    "'org.angelauramc.amethyst.scoped.gamefolder.debug'":
+        "'com.madekevinm.craftlauncher.scoped.gamefolder.debug'",
+    "'org.angelauramc.amethyst.scoped.controlfolder.debug'":
+        "'com.madekevinm.craftlauncher.scoped.controlfolder.debug'",
+    "'org.angelauramc.amethyst.scoped.gamefolder'":
+        "'com.madekevinm.craftlauncher.scoped.gamefolder'",
 }
-
 for old, new in replacements.items():
-    if old in text:
-        text = text.replace(old, new)
+    text = text.replace(old, new)
 
 if text.count("compileSdk = 37") != 1:
     raise SystemExit("Unexpected upstream compileSdk; refusing to patch SDK level.")
@@ -47,10 +61,60 @@ if text.count(needle) != 1:
 if "abiFilters 'arm64-v8a'" not in text:
     text = text.replace(needle, needle + "\n        ndk { abiFilters 'arm64-v8a' }", 1)
 
-if 'resValue "string", "app_name", "Craft Launcher"' not in text:
-    raise SystemExit("Could not apply Craft Launcher app label.")
+required = [
+    'applicationId "com.madekevinm.craftlauncher"',
+    'resValue "string", "app_name", "Craft Launcher"',
+    "'com.madekevinm.craftlauncher.debug'",
+    "'com.madekevinm.craftlauncher.scoped.gamefolder.debug'",
+]
+if any(x not in text for x in required):
+    raise SystemExit("CraftLauncher package/label/provider patch incomplete.")
 path.write_text(text)
-print("Prepared engine: Craft Launcher label + arm64-v8a ABI.")
+print("Prepared CraftLauncher package identity, label, authorities and arm64-v8a ABI.")
+PY
+
+# Replace Amethyst adaptive/legacy launcher artwork with the approved CraftLauncher logo.
+python3 - "$APP" "$UI/craft_launcher_logo.png" <<'PY'
+from pathlib import Path
+from PIL import Image, ImageOps
+import sys
+
+app = Path(sys.argv[1])
+logo_path = Path(sys.argv[2])
+logo = Image.open(logo_path).convert("RGBA")
+if logo.width < 64 or logo.height < 64:
+    raise SystemExit("CraftLauncher logo source is unexpectedly small.")
+
+# Android adaptive icons use a transparent 432px foreground canvas.
+canvas = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
+fit = ImageOps.contain(logo, (300, 300), method=Image.Resampling.LANCZOS)
+canvas.alpha_composite(fit, ((432-fit.width)//2, (432-fit.height)//2))
+background = Image.new("RGBA", (432, 432), (246, 248, 245, 255))
+
+for folder in (app / "src/main/res").glob("mipmap-*"):
+    if not folder.is_dir():
+        continue
+    for name in ("ic_launcher.webp", "ic_launcher_round.webp"):
+        target = folder / name
+        if target.exists():
+            size = Image.open(target).size
+            ImageOps.fit(logo, size, method=Image.Resampling.LANCZOS).save(target, "WEBP", quality=96, method=6)
+    fg = folder / "ic_launcher_foreground.webp"
+    bg = folder / "ic_launcher_background.webp"
+    if fg.exists():
+        size = Image.open(fg).size
+        ImageOps.fit(canvas, size, method=Image.Resampling.LANCZOS).save(fg, "WEBP", quality=96, method=6)
+    if bg.exists():
+        size = Image.open(bg).size
+        ImageOps.fit(background, size, method=Image.Resampling.LANCZOS).save(bg, "WEBP", quality=96, method=6)
+
+# Patch visible upstream crash text that would expose Amethyst branding.
+strings = app / "src/main/res/values/strings.xml"
+if strings.exists():
+    data = strings.read_text()
+    data = data.replace("Amethyst has unexpectedly crashed", "Craft Launcher mengalami gangguan")
+    strings.write_text(data)
+print("CraftLauncher adaptive and legacy launcher icons replaced.")
 PY
 
 python3 scripts/integrate-craft-ui.py
