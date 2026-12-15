@@ -172,4 +172,129 @@ path.write_text(text)
 print("Minecraft game data directory renamed to /games/CraftLauncher.")
 PY
 
+# Harden the upstream Java runtime downloader and fix tar symlink extraction.
+python3 - <<'PY'
+from pathlib import Path
+import re
+
+multi = Path("engine/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/multirt/MultiRTUtils.java")
+data = multi.read_text()
+old_link = "Os.symlink(tarEntry.getName(), tarEntry.getLinkName());"
+new_link = "Os.symlink(tarEntry.getLinkName(), destPath.getAbsolutePath());"
+if old_link in data:
+    data = data.replace(old_link, new_link, 1)
+elif new_link not in data:
+    raise SystemExit("Unexpected MultiRTUtils symlink extraction code; refusing unsafe patch.")
+multi.write_text(data)
+
+download = Path("engine/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/utils/DownloadUtils.java")
+data = download.read_text()
+pattern = re.compile(
+    r"        HttpURLConnection conn = \(HttpURLConnection\) new URL\(urlInput\)\.openConnection\(\);\n"
+    r".*?"
+    r"            conn\.disconnect\(\);\n"
+    r"        \} catch \(IOException e\) \{\n"
+    r"            throw new IOException\(\"Unable to download from \" \+ urlInput, e\);\n"
+    r"        \}",
+    re.S
+)
+replacement = """        HttpURLConnection conn = (HttpURLConnection) new URL(urlInput).openConnection();
+        conn.setInstanceFollowRedirects(true);
+        conn.setRequestProperty("User-Agent", USER_AGENT);
+        conn.setRequestProperty("Accept", "application/octet-stream");
+        conn.setConnectTimeout(TIME_OUT);
+        conn.setReadTimeout(30000);
+        try {
+            int responseCode = conn.getResponseCode();
+            if (responseCode != HttpURLConnection.HTTP_OK) {
+                throw new IOException("Server returned HTTP " + responseCode + ": " + conn.getResponseMessage());
+            }
+            int length = Math.max(conn.getContentLength(), 0);
+            if (buffer == null) buffer = new byte[65535];
+            int current;
+            int overall = 0;
+            try (InputStream readStr = conn.getInputStream();
+                 FileOutputStream fos = new FileOutputStream(outputFile)) {
+                while ((current = readStr.read(buffer)) != -1) {
+                    overall += current;
+                    fos.write(buffer, 0, current);
+                    monitor.updateProgress(overall, length);
+                }
+                fos.getFD().sync();
+            }
+        } catch (IOException e) {
+            throw new IOException("Unable to download from " + urlInput, e);
+        } finally {
+            conn.disconnect();
+        }"""
+data2, count = pattern.subn(lambda _: replacement, data, count=1)
+if count != 1:
+    if "conn.setRequestProperty(\"Accept\", \"application/octet-stream\")" not in data:
+        raise SystemExit("Unexpected DownloadUtils implementation; refusing downloader patch.")
+else:
+    download.write_text(data2)
+
+jre = Path("engine/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/NewJREUtil.java")
+data = jre.read_text()
+old_block = """            File outputFile = new File(Tools.DIR_CACHE, String.format("jre%s-android-%s.tar.xz", javaVersion, arch));
+            DownloaderProgressWrapper monitor = new DownloaderProgressWrapper(R.string.newdl_downloading_jre_runtime,
+                    ProgressLayout.UNPACK_RUNTIME);
+            monitor.extraString = Integer.toString(javaVersion);
+            DownloadUtils.downloadFileMonitored(
+                    getJreSource(javaVersion, arch),
+                    outputFile,
+                    null,
+                    monitor
+            );
+            String jreName = "External-" + javaVersion;
+            MultiRTUtils.installRuntimeNamed(NATIVE_LIB_DIR, new FileInputStream(outputFile), jreName);
+            MultiRTUtils.postPrepare(jreName);
+            outputFile.delete();
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to download Java "+javaVersion+" for "+arch, e);
+        }"""
+new_block = """            File outputFile = new File(Tools.DIR_CACHE, String.format("jre%s-android-%s.tar.xz", javaVersion, arch));
+            if (outputFile.exists() && !outputFile.delete()) {
+                throw new IOException("Cannot clear an incomplete Java download: " + outputFile.getAbsolutePath());
+            }
+            DownloaderProgressWrapper monitor = new DownloaderProgressWrapper(R.string.newdl_downloading_jre_runtime,
+                    ProgressLayout.UNPACK_RUNTIME);
+            monitor.extraString = Integer.toString(javaVersion);
+            DownloadUtils.downloadFileMonitored(
+                    getJreSource(javaVersion, arch),
+                    outputFile,
+                    null,
+                    monitor
+            );
+            // Reject error pages, empty responses, and truncated files before attempting extraction.
+            byte[] xzMagic = new byte[] {(byte)0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00};
+            try (FileInputStream check = new FileInputStream(outputFile)) {
+                byte[] header = new byte[xzMagic.length];
+                int read = check.read(header);
+                if (read != xzMagic.length || !java.util.Arrays.equals(header, xzMagic)) {
+                    throw new IOException("The Java download is not a valid XZ runtime archive.");
+                }
+            }
+            String jreName = "External-" + javaVersion;
+            MultiRTUtils.installRuntimeNamed(NATIVE_LIB_DIR, new FileInputStream(outputFile), jreName);
+            MultiRTUtils.postPrepare(jreName);
+            Runtime installed = MultiRTUtils.forceReread(jreName);
+            if (installed.versionString == null || installed.javaVersion != javaVersion
+                    || Architecture.archAsInt(installed.arch) != getDeviceArchitecture()) {
+                throw new IOException("The downloaded Java runtime failed version or ARM architecture validation.");
+            }
+            if (!outputFile.delete()) Log.w("NewJREUtil", "Could not delete cached Java archive: " + outputFile);
+        } catch (IOException e) {
+            File failedArchive = new File(Tools.DIR_CACHE, String.format("jre%s-android-%s.tar.xz", javaVersion, archAsString(getDeviceArchitecture())));
+            if (failedArchive.exists()) failedArchive.delete();
+            throw new RuntimeException("Failed to download or install Java "+javaVersion+" for "+arch, e);
+        }"""
+if old_block in data:
+    data = data.replace(old_block, new_block, 1)
+elif "The Java download is not a valid XZ runtime archive." not in data:
+    raise SystemExit("Unexpected NewJREUtil download block; refusing runtime patch.")
+jre.write_text(data)
+print("Patched Java runtime HTTP handling, partial-download cleanup, XZ validation, runtime registration checks, and tar symlink extraction.")
+PY
+
 python3 scripts/integrate-craft-ui.py
