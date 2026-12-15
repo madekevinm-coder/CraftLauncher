@@ -182,11 +182,15 @@ python3 - <<'PY'
 from pathlib import Path
 path = Path("engine/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/Tools.java")
 text = path.read_text()
-old = '"/games/Amethyst"'
-new = '"/games/CraftLauncher"'
+old = 'new File(Environment.getExternalStorageDirectory(),"games/Amethyst")'
+new = 'new File(Environment.getExternalStorageDirectory(),"games/CraftLauncher")'
 if old not in text:
-    raise SystemExit("Expected upstream game directory was not found.")
-path.write_text(text.replace(old, new, 1))
+    raise SystemExit("Expected upstream fallback game directory was not found.")
+text = text.replace(old, new, 1)
+old_default = '"/games/Amethyst"'
+if old_default in text:
+    text = text.replace(old_default, '"/games/CraftLauncher"', 1)
+path.write_text(text)
 print("Minecraft game data directory renamed to /games/CraftLauncher.")
 PY
 
