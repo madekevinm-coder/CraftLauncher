@@ -232,7 +232,7 @@ fields = r'''
         @JavascriptInterface
         public void setImmersiveLandscape(boolean enabled) {
             runOnUiThread(() -> {
-                if (enabled) mCraftGameLaunchPending = true;
+                mCraftGameLaunchPending = enabled;
                 setRequestedOrientation(enabled ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
                 if (enabled) {
