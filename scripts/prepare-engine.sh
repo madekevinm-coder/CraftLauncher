@@ -172,30 +172,40 @@ path.write_text(text)
 print("Minecraft game data directory renamed to /games/CraftLauncher.")
 PY
 
-# Harden the upstream Java runtime downloader and fix tar symlink extraction.
+# Harden runtime downloads, verify the official ARM64 JRE21 release, and fix tar links.
 python3 - <<'PY'
 from pathlib import Path
 import re
 
-multi = Path("engine/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/multirt/MultiRTUtils.java")
+base = Path("engine/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch")
+
+multi = base / "multirt/MultiRTUtils.java"
 data = multi.read_text()
 old_link = "Os.symlink(tarEntry.getName(), tarEntry.getLinkName());"
 new_link = "Os.symlink(tarEntry.getLinkName(), destPath.getAbsolutePath());"
 if old_link in data:
     data = data.replace(old_link, new_link, 1)
 elif new_link not in data:
-    raise SystemExit("Unexpected MultiRTUtils symlink extraction code; refusing unsafe patch.")
+    raise SystemExit("Unexpected MultiRTUtils symbolic-link code.")
+old_cache = """        ProgressLayout.clearProgress(ProgressLayout.UNPACK_RUNTIME);
+        read(name);"""
+new_cache = """        ProgressLayout.clearProgress(ProgressLayout.UNPACK_RUNTIME);
+        sCache.remove(name);
+        read(name);"""
+if old_cache in data:
+    data = data.replace(old_cache, new_cache, 1)
+elif new_cache not in data:
+    raise SystemExit("Unexpected MultiRTUtils runtime-cache code.")
 multi.write_text(data)
 
-download = Path("engine/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/utils/DownloadUtils.java")
+download = base / "utils/DownloadUtils.java"
 data = download.read_text()
 pattern = re.compile(
-    r"        HttpURLConnection conn = \(HttpURLConnection\) new URL\(urlInput\)\.openConnection\(\);\n"
+    r"        HttpURLConnection conn = \\(HttpURLConnection\\) new URL\\(urlInput\\)\\.openConnection\\(\\);\\n"
     r".*?"
-    r"            conn\.disconnect\(\);\n"
-    r"        \} catch \(IOException e\) \{\n"
-    r"            throw new IOException\(\"Unable to download from \" \+ urlInput, e\);\n"
-    r"        \}",
+    r"        \\} catch \\(IOException e\\) \\{\\n"
+    r"            throw new IOException\\(\\\"Unable to download from \\\" \\+ urlInput, e\\);\\n"
+    r"        \\}",
     re.S
 )
 replacement = """        HttpURLConnection conn = (HttpURLConnection) new URL(urlInput).openConnection();
@@ -220,7 +230,11 @@ replacement = """        HttpURLConnection conn = (HttpURLConnection) new URL(ur
                     fos.write(buffer, 0, current);
                     monitor.updateProgress(overall, length);
                 }
+                fos.flush();
                 fos.getFD().sync();
+            }
+            if (length > 0 && outputFile.length() != length) {
+                throw new EOFException("Incomplete download: expected " + length + " bytes, received " + outputFile.length());
             }
         } catch (IOException e) {
             throw new IOException("Unable to download from " + urlInput, e);
@@ -228,73 +242,133 @@ replacement = """        HttpURLConnection conn = (HttpURLConnection) new URL(ur
             conn.disconnect();
         }"""
 data2, count = pattern.subn(lambda _: replacement, data, count=1)
-if count != 1:
-    if "conn.setRequestProperty(\"Accept\", \"application/octet-stream\")" not in data:
-        raise SystemExit("Unexpected DownloadUtils implementation; refusing downloader patch.")
-else:
+if count == 1:
     download.write_text(data2)
+elif "conn.setRequestProperty(\\"Accept\\", \\"application/octet-stream\\")" not in data:
+    raise SystemExit("Unexpected DownloadUtils implementation.")
+    
+progress = base / "progresskeeper/DownloaderProgressWrapper.java"
+data = progress.read_text()
+old = """        ProgressKeeper.submitProgress(mProgressRecord, (int) Math.max((float)curr/max*100,0), mProgressString, va);"""
+new = """        int percent = max > 0 ? (int) Math.min(100L, Math.max(0L, (long) curr * 100L / max)) : 0;
+        ProgressKeeper.submitProgress(mProgressRecord, percent, mProgressString, va);"""
+if old in data:
+    data = data.replace(old, new, 1)
+elif new not in data:
+    raise SystemExit("Unexpected downloader progress calculation.")
+progress.write_text(data)
 
-jre = Path("engine/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/NewJREUtil.java")
+jre = base / "NewJREUtil.java"
 data = jre.read_text()
-old_block = """            File outputFile = new File(Tools.DIR_CACHE, String.format("jre%s-android-%s.tar.xz", javaVersion, arch));
-            DownloaderProgressWrapper monitor = new DownloaderProgressWrapper(R.string.newdl_downloading_jre_runtime,
-                    ProgressLayout.UNPACK_RUNTIME);
-            monitor.extraString = Integer.toString(javaVersion);
-            DownloadUtils.downloadFileMonitored(
-                    getJreSource(javaVersion, arch),
-                    outputFile,
-                    null,
-                    monitor
-            );
-            String jreName = "External-" + javaVersion;
-            MultiRTUtils.installRuntimeNamed(NATIVE_LIB_DIR, new FileInputStream(outputFile), jreName);
-            MultiRTUtils.postPrepare(jreName);
-            outputFile.delete();
-        } catch (IOException e) {
-            throw new RuntimeException("Failed to download Java "+javaVersion+" for "+arch, e);
-        }"""
-new_block = """            File outputFile = new File(Tools.DIR_CACHE, String.format("jre%s-android-%s.tar.xz", javaVersion, arch));
-            if (outputFile.exists() && !outputFile.delete()) {
-                throw new IOException("Cannot clear an incomplete Java download: " + outputFile.getAbsolutePath());
+if "import java.security.MessageDigest;" not in data:
+    data = data.replace("import java.io.IOException;", "import java.io.IOException;\\nimport java.security.MessageDigest;\\nimport java.security.NoSuchAlgorithmException;")
+start = data.index("    private static void tryDownloadRuntime(Context activity, int javaVersion){")
+end = data.index("\\n    private enum InternalRuntime", start)
+new_method = r'''    private static String expectedRuntimeSha256(int javaVersion, String arch) {
+        if (!"arm64".equals(arch)) return null;
+        if (javaVersion == 17) return "e162c860fe05ee4a4e4af7606437419879f6c748386a7b09fa77d10db6a64091";
+        if (javaVersion == 21) return "8d41ec401ee59f7722df60ed991f81ad146e130452804bfdd8a05d3436f7bbfe";
+        if (javaVersion == 25) return "d3eb7afe2240c26728a1bb440502c5f18ac3883e932d202dd7f0c9bcbbce4c37";
+        return null;
+    }
+
+    private static String calculateSha256(File file) throws IOException {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            try (FileInputStream input = new FileInputStream(file)) {
+                byte[] buffer = new byte[65536];
+                int count;
+                while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
             }
-            DownloaderProgressWrapper monitor = new DownloaderProgressWrapper(R.string.newdl_downloading_jre_runtime,
-                    ProgressLayout.UNPACK_RUNTIME);
+            StringBuilder result = new StringBuilder(64);
+            for (byte value : digest.digest()) result.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
+            return result.toString();
+        } catch (NoSuchAlgorithmException error) {
+            throw new IOException("SHA-256 is unavailable on this Android runtime.", error);
+        }
+    }
+
+    private static void tryDownloadRuntime(Context activity, int javaVersion){
+        if (!isOnline(activity)) throw new RuntimeException(activity.getString(R.string.multirt_no_internet));
+        String arch = archAsString(getDeviceArchitecture());
+        if (!isJavaVersionAvailableForDownload(javaVersion)) throw new RuntimeException("Java " + javaVersion + " is not available for download.");
+        if ((getDeviceArchitecture() == Architecture.ARCH_X86 && javaVersion >= 21)
+                || getDeviceArchitecture() == Architecture.ARCH_X86_64 && javaVersion >= 25) {
+            throw new RuntimeException("Java " + javaVersion + " is not supported on this CPU architecture.");
+        }
+
+        String fileName = String.format(java.util.Locale.ROOT, "jre%s-android-%s.tar.xz", javaVersion, arch);
+        File outputFile = new File(Tools.DIR_CACHE, fileName);
+        File partialFile = new File(Tools.DIR_CACHE, fileName + ".part");
+        String runtimeName = "External-" + javaVersion;
+
+        try {
+            if (partialFile.exists() && !partialFile.delete()) throw new IOException("Cannot remove incomplete Java download.");
+            if (outputFile.exists() && !outputFile.delete()) throw new IOException("Cannot replace cached Java archive.");
+
+            DownloaderProgressWrapper monitor = new DownloaderProgressWrapper(
+                    R.string.newdl_downloading_jre_runtime, ProgressLayout.UNPACK_RUNTIME);
             monitor.extraString = Integer.toString(javaVersion);
-            DownloadUtils.downloadFileMonitored(
-                    getJreSource(javaVersion, arch),
-                    outputFile,
-                    null,
-                    monitor
-            );
-            // Reject error pages, empty responses, and truncated files before attempting extraction.
+            DownloadUtils.downloadFileMonitored(getJreSource(javaVersion, arch), partialFile, null, monitor);
+
             byte[] xzMagic = new byte[] {(byte)0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00};
-            try (FileInputStream check = new FileInputStream(outputFile)) {
+            if (!partialFile.isFile() || partialFile.length() < 1024 * 1024) {
+                throw new IOException("The Java runtime archive is empty or unexpectedly small.");
+            }
+            try (FileInputStream check = new FileInputStream(partialFile)) {
                 byte[] header = new byte[xzMagic.length];
                 int read = check.read(header);
                 if (read != xzMagic.length || !java.util.Arrays.equals(header, xzMagic)) {
-                    throw new IOException("The Java download is not a valid XZ runtime archive.");
+                    throw new IOException("The server response is not a valid XZ Java runtime archive.");
                 }
             }
-            String jreName = "External-" + javaVersion;
-            MultiRTUtils.installRuntimeNamed(NATIVE_LIB_DIR, new FileInputStream(outputFile), jreName);
-            MultiRTUtils.postPrepare(jreName);
-            Runtime installed = MultiRTUtils.forceReread(jreName);
+
+            String expectedSha256 = expectedRuntimeSha256(javaVersion, arch);
+            if (expectedSha256 != null && !expectedSha256.equals(calculateSha256(partialFile))) {
+                throw new IOException("Java runtime SHA-256 verification failed.");
+            }
+
+            if (!partialFile.renameTo(outputFile)) throw new IOException("Cannot finalize the Java runtime download.");
+
+            try (FileInputStream runtimeStream = new FileInputStream(outputFile)) {
+                MultiRTUtils.installRuntimeNamed(NATIVE_LIB_DIR, runtimeStream, runtimeName);
+            }
+            MultiRTUtils.forceReread(runtimeName);
+            MultiRTUtils.postPrepare(runtimeName);
+            Runtime installed = MultiRTUtils.forceReread(runtimeName);
             if (installed.versionString == null || installed.javaVersion != javaVersion
                     || Architecture.archAsInt(installed.arch) != getDeviceArchitecture()) {
-                throw new IOException("The downloaded Java runtime failed version or ARM architecture validation.");
+                MultiRTUtils.removeRuntimeNamed(runtimeName);
+                throw new IOException("Installed Java runtime failed Java-version or CPU-architecture validation.");
             }
+
             if (!outputFile.delete()) Log.w("NewJREUtil", "Could not delete cached Java archive: " + outputFile);
-        } catch (IOException e) {
-            File failedArchive = new File(Tools.DIR_CACHE, String.format("jre%s-android-%s.tar.xz", javaVersion, archAsString(getDeviceArchitecture())));
-            if (failedArchive.exists()) failedArchive.delete();
-            throw new RuntimeException("Failed to download or install Java "+javaVersion+" for "+arch, e);
-        }"""
-if old_block in data:
-    data = data.replace(old_block, new_block, 1)
-elif "The Java download is not a valid XZ runtime archive." not in data:
-    raise SystemExit("Unexpected NewJREUtil download block; refusing runtime patch.")
+        } catch (IOException error) {
+            if (partialFile.exists()) partialFile.delete();
+            if (outputFile.exists()) outputFile.delete();
+            throw new RuntimeException("Failed to download or install Java " + javaVersion + " for " + arch + ": "
+                    + error.getMessage(), error);
+        }
+    }
+
+    /** Downloads, installs and verifies a runtime. Safe to call from a worker thread. */
+    public static Runtime downloadExternalRuntime(Context context, int javaVersion) {
+        String runtimeName = "External-" + javaVersion;
+        Runtime installed = MultiRTUtils.forceReread(runtimeName);
+        if (installed.versionString != null && installed.javaVersion == javaVersion
+                && Architecture.archAsInt(installed.arch) == getDeviceArchitecture()) return installed;
+        tryDownloadRuntime(context, javaVersion);
+        installed = MultiRTUtils.forceReread(runtimeName);
+        if (installed.versionString == null || installed.javaVersion != javaVersion
+                || Architecture.archAsInt(installed.arch) != getDeviceArchitecture()) {
+            throw new RuntimeException("Java " + javaVersion + " was downloaded but did not pass installation verification.");
+        }
+        return installed;
+    }
+'''
+data = data[:start] + new_method + data[end:]
 jre.write_text(data)
-print("Patched Java runtime HTTP handling, partial-download cleanup, XZ validation, runtime registration checks, and tar symlink extraction.")
+print("Applied verified Java runtime download, installation, and progress fixes.")
 PY
 
 python3 scripts/integrate-craft-ui.py
