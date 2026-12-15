@@ -201,10 +201,10 @@ multi.write_text(data)
 download = base / "utils/DownloadUtils.java"
 data = download.read_text()
 pattern = re.compile(
-    r"        HttpURLConnection conn = \\(HttpURLConnection\\) new URL\\(urlInput\\)\\.openConnection\\(\\);\\n"
+    r"        HttpURLConnection conn = \\(HttpURLConnection\\) new URL\\(urlInput\\)\\.openConnection\\(\\);\n"
     r".*?"
-    r"        \\} catch \\(IOException e\\) \\{\\n"
-    r"            throw new IOException\\(\\\"Unable to download from \\\" \\+ urlInput, e\\);\\n"
+    r"        \\} catch \\(IOException e\\) \\{\n"
+    r"            throw new IOException\\(\\\"Unable to download from \\\" \\+ urlInput, e\\);\n"
     r"        \\}",
     re.S
 )
@@ -261,9 +261,9 @@ progress.write_text(data)
 jre = base / "NewJREUtil.java"
 data = jre.read_text()
 if "import java.security.MessageDigest;" not in data:
-    data = data.replace("import java.io.IOException;", "import java.io.IOException;\\nimport java.security.MessageDigest;\\nimport java.security.NoSuchAlgorithmException;")
+    data = data.replace("import java.io.IOException;", "import java.io.IOException;\nimport java.security.MessageDigest;\nimport java.security.NoSuchAlgorithmException;")
 start = data.index("    private static void tryDownloadRuntime(Context activity, int javaVersion){")
-end = data.index("\\n    private enum InternalRuntime", start)
+end = data.index("\n    private enum InternalRuntime", start)
 new_method = r'''    private static String expectedRuntimeSha256(int javaVersion, String arch) {
         if (!"arm64".equals(arch)) return null;
         if (javaVersion == 17) return "e162c860fe05ee4a4e4af7606437419879f6c748386a7b09fa77d10db6a64091";
