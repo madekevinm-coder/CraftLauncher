@@ -136,6 +136,35 @@ body.wallpaper-on .sidebar,body.wallpaper-on .main{background:#ffffffdc;backdrop
     <div class="setting"><b>Warna aksen</b><p>Ubah warna tombol utama, navigasi aktif, indikator, dan elemen pilihan.</p><div class="accent-row"><input id="accentPicker" type="color" value="#287b50" aria-label="Pilih warna aksen" oninput="setAccent(this.value)"><button class="accent-swatch" style="--swatch:#287b50" onclick="setAccent('#287b50')" aria-label="Hijau"></button><button class="accent-swatch" style="--swatch:#3978e8" onclick="setAccent('#3978e8')" aria-label="Biru"></button><button class="accent-swatch" style="--swatch:#8a62d6" onclick="setAccent('#8a62d6')" aria-label="Ungu"></button><button class="accent-swatch" style="--swatch:#d07835" onclick="setAccent('#d07835')" aria-label="Oranye"></button><button class="btn secondary tiny" onclick="resetAccent()">Reset</button></div></div>
     <div class="setting"><b>Orientasi launcher</b><p>Gunakan tampilan landscape untuk ruang kerja lebih luas.</p><button class="btn secondary" onclick="requestLandscape()">Aktifkan landscape</button></div>
     <div class="setting"><b>Direktori game</b><p id="gameDir">Belum dihubungkan ke direktori Android.</p><button class="btn secondary" onclick="toast('Pemilih direktori game tersedia setelah integrasi Android Native.')">Pilih folder</button></div>
+    <div class="setting">
+     <b>Java Runtime Manager</b>
+     <p>Unduh, pasang, verifikasi, dan pilih runtime Java Android yang digunakan Minecraft. Minecraft 1.21.11 memerlukan Java 21 atau lebih baru.</p>
+     <div class="field"><label for="runtimeVersion">Versi Java</label><select id="runtimeVersion"><option value="21" selected>Java 21 · direkomendasikan untuk 1.21.11</option><option value="17">Java 17</option><option value="25">Java 25</option><option value="8">Java 8 · versi lama</option></select></div>
+     <p class="note" id="runtimeArchitecture">Memeriksa arsitektur perangkat…</p>
+     <p class="note" id="runtimeInfo">Memeriksa runtime terpasang…</p>
+     <div class="progress" id="runtimeProgress" style="display:none"><span id="runtimeBar"></span></div>
+     <p class="note" id="runtimeStatus">Siap memeriksa Java Runtime.</p>
+     <div class="accent-row">
+      <button class="btn" onclick="downloadJavaRuntime()">Unduh & pasang</button>
+      <button class="btn secondary" onclick="selectInstalledJava()">Gunakan Java ini</button>
+      <button class="btn ghost" onclick="refreshRuntimeInfo()">Refresh</button>
+     </div>
+     <button class="btn secondary" style="margin-top:9px" onclick="openNativeJavaSettings()">Pengaturan Java engine</button>
+    </div>
+    <div class="setting">
+     <b>Alokasi RAM Minecraft</b>
+     <p>Nilai ini memakai preferensi alokasi memori engine Pojav. Batas maksimum dihitung dari RAM perangkat agar Android tetap memiliki ruang kerja.</p>
+     <label class="note" for="ramAllocation"><strong id="ramAllocationLabel">Memuat alokasi RAM…</strong></label>
+     <input id="ramAllocation" type="range" min="512" max="4096" step="64" value="2048" oninput="updateRamLabel()">
+     <p class="note" id="ramDeviceInfo">Memeriksa RAM perangkat…</p>
+     <button class="btn" onclick="saveRamAllocation()">Terapkan alokasi RAM</button>
+    </div>
+    <div class="setting">
+     <b>Renderer & grafis</b>
+     <p>Pilihan renderer mengikuti engine dan kemampuan GPU. Pengaturan renderer asli dibuka dari menu video engine, bukan pilihan palsu di HTML.</p>
+     <p class="note">Renderer yang tersedia pada build dapat mencakup GL4ES, LTW, Zink, dan MobileGlues. Ketersediaan aktual bergantung pada engine, GPU, dan driver.</p>
+     <button class="btn secondary" onclick="openNativeVideoSettings()">Buka pengaturan video & renderer</button>
+    </div>
     <div class="setting"><b>Background launcher</b><p>Gunakan gambar atau video dari galeri, atur blur dan volume video.</p><div class="wall-controls"><input id="wallpaperFile" type="file" accept="image/*,video/*"><label class="note">Blur <span id="blurValue">8 px</span></label><input id="wallBlur" type="range" min="0" max="24" value="8"><label class="note">Volume video <span id="volumeValue">35%</span></label><input id="wallVolume" type="range" min="0" max="100" value="35"><button class="btn secondary" onclick="clearWallpaper()">Hapus background</button></div></div>
     <div class="setting"><b>Data launcher</b><p>Hapus favorit dan catatan unduhan lokal jika ingin memulai ulang.</p><button class="btn secondary" onclick="clearLauncherData()">Reset data lokal</button></div>
     <div class="setting"><b>Tentang Craft Launcher</b><p>Craft Launcher · Java Edition · Modrinth content browser.</p><span class="version-tag">CRAFT LAUNCHER</span></div>
@@ -155,7 +184,7 @@ function storageGet(key,fallback=null){try{const v=window.localStorage.getItem(k
 function storageSet(key,value){try{window.localStorage.setItem(key,String(value));return true}catch(e){return false}}
 function storageJSON(key,fallback){try{const v=storageGet(key);return v===null?fallback:JSON.parse(v)}catch(e){return fallback}}
 const icons={download:'<svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 18v2h16v-2"/></svg>',heart:'<svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8z"/></svg>'};
-function showPage(name){document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+name));document.querySelectorAll('.nav-item,.mobile-nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===name));$('crumb').textContent=({home:'Beranda',versions:'Versi game',downloads:'Download Center',skins:'Skin & akun',files:'Pengelola file',controls:'Kontrol',settings:'Pengaturan'})[name]||name;if(name==='files')refreshFiles();if(name==='skins')drawSkin();if(name==='downloads'&&!state.hits.length)runSearch();}
+function showPage(name){document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+name));document.querySelectorAll('.nav-item,.mobile-nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===name));$('crumb').textContent=({home:'Beranda',versions:'Versi game',downloads:'Download Center',skins:'Skin & akun',files:'Pengelola file',controls:'Kontrol',settings:'Pengaturan'})[name]||name;if(name==='files')refreshFiles();if(name==='skins')drawSkin();if(name==='downloads'&&!state.hits.length)runSearch();if(name==='settings'){refreshRuntimeInfo();refreshMemoryInfo();}}
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
 function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(window._toast);window._toast=setTimeout(()=>t.classList.remove('show'),2600)}
 function saveGameConfig(){const v=$('gameVersion').value,l=$('gameLoader').value;storageSet('launcher_game_version',v);storageSet('launcher_game_loader',l);$('configTitle').textContent=`Minecraft ${v} · ${l}`;$('heroVersion').textContent=v;updateCompat();syncChoiceLabels();toast('Profil versi dipilih. Game belum diunduh.')}
@@ -215,6 +244,59 @@ function applyAccent(hex,save=true){if(!/^#[0-9a-fA-F]{6}$/.test(hex))return;con
 function setAccent(hex){applyAccent(hex,true);toast('Warna aksen Craft Launcher diperbarui.')}
 function resetAccent(){applyAccent('#287b50',true);toast('Warna aksen dikembalikan ke default.')}
 function setAnimations(on){document.documentElement.classList.toggle('no-animations',!on);$('animSwitch').classList.toggle('on',!!on);storageSet('craft_animations',on?'1':'0')}
+function refreshRuntimeInfo(){
+ const bridge=window.AndroidLauncher;
+ if(!bridge||typeof bridge.getRuntimeInfo!=='function'){$('runtimeInfo').textContent='Native Runtime Manager belum terhubung.';$('runtimeArchitecture').textContent='Arsitektur belum terdeteksi.';return}
+ try{
+  const data=JSON.parse(bridge.getRuntimeInfo());
+  if(data.error)throw new Error(data.error);
+  $('runtimeArchitecture').textContent='Arsitektur perangkat: '+(data.architecture||'tidak diketahui');
+  const installed=Array.isArray(data.installed)?data.installed:[];
+  if(!installed.length){$('runtimeInfo').textContent='Belum ada runtime eksternal yang terpasang.';return}
+  $('runtimeInfo').textContent='Terpasang: '+installed.map(x=>'Java '+x.javaVersion+' ('+x.architecture+')'+(x.selected?' · aktif':'')).join(' | ');
+ }catch(error){$('runtimeInfo').textContent='Gagal membaca runtime: '+String(error.message||error)}
+}
+function downloadJavaRuntime(){
+ const bridge=window.AndroidLauncher,version=Number($('runtimeVersion').value);
+ if(!bridge||typeof bridge.downloadJavaRuntime!=='function'){toast('Native Java Runtime Manager belum terhubung.');return}
+ $('runtimeProgress').style.display='block';$('runtimeBar').style.width='0%';$('runtimeStatus').textContent='Menyiapkan unduhan Java '+version+'…';
+ bridge.downloadJavaRuntime(version);
+}
+function selectInstalledJava(){
+ const bridge=window.AndroidLauncher,version=Number($('runtimeVersion').value);
+ if(!bridge||typeof bridge.selectJavaRuntime!=='function'){toast('Native Runtime Manager belum terhubung.');return}
+ if(bridge.selectJavaRuntime(version)){ $('runtimeStatus').textContent='Java '+version+' dipilih untuk profil Minecraft.';refreshRuntimeInfo();toast('Runtime Java berhasil dipilih.');}
+ else toast('Java '+version+' belum terpasang atau tidak kompatibel.');
+}
+function refreshMemoryInfo(){
+ const bridge=window.AndroidLauncher;
+ if(!bridge||typeof bridge.getMemoryInfo!=='function'){$('ramDeviceInfo').textContent='Native RAM Manager belum terhubung.';return}
+ try{
+  const info=JSON.parse(bridge.getMemoryInfo());
+  if(info.error)throw new Error(info.error);
+  const slider=$('ramAllocation');
+  slider.min=info.minimum;slider.max=info.maximum;slider.value=Math.min(info.maximum,Math.max(info.minimum,info.allocated));
+  $('ramDeviceInfo').textContent='RAM perangkat: '+info.total+' MB · batas aman engine: '+info.minimum+'–'+info.maximum+' MB';
+  updateRamLabel();
+ }catch(error){$('ramDeviceInfo').textContent='Gagal membaca RAM: '+String(error.message||error)}
+}
+function updateRamLabel(){$('ramAllocationLabel').textContent=Number($('ramAllocation').value).toLocaleString('id-ID')+' MB'}
+function saveRamAllocation(){
+ const bridge=window.AndroidLauncher,value=Number($('ramAllocation').value);
+ if(!bridge||typeof bridge.setMemoryAllocation!=='function'){toast('Native RAM Manager belum terhubung.');return}
+ if(bridge.setMemoryAllocation(value)){toast('Alokasi RAM disimpan: '+value+' MB. Berlaku saat Minecraft dijalankan berikutnya.');}
+ else toast('Gagal menyimpan alokasi RAM.');
+}
+function openNativeVideoSettings(){
+ const bridge=window.AndroidLauncher;
+ if(!bridge||typeof bridge.openNativeVideoSettings!=='function'){toast('Pengaturan video engine belum tersedia.');return}
+ bridge.openNativeVideoSettings();
+}
+function openNativeJavaSettings(){
+ const bridge=window.AndroidLauncher;
+ if(!bridge||typeof bridge.openNativeJavaSettings!=='function'){toast('Pengaturan Java engine belum tersedia.');return}
+ bridge.openNativeJavaSettings();
+}
 function clearLauncherData(){if(!confirm('Hapus favorit dan catatan unduhan lokal?'))return;state.favorites=[];state.files=[];storageSet('launcher_favs','[]');storageSet('launcher_files','[]');$('statFav').textContent='0';refreshFiles();toast('Data lokal berhasil direset')}
 function requestLandscape(){try{const b=window.AndroidLauncher;if(b&&typeof b.setImmersiveLandscape==='function'){b.setImmersiveLandscape(true);return}const p=screen.orientation&&screen.orientation.lock?screen.orientation.lock('landscape'):null;if(p&&p.then)p.then(()=>{if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{})}).catch(()=>toast('Kunci landscape otomatis harus diatur pada Activity APK Native.'));else toast('Browser tidak mendukung kunci orientasi otomatis.')}catch(e){toast('Orientasi dikendalikan Android.')}}
 
@@ -230,7 +312,12 @@ const savedTexture=storageGet('craft_skin_texture','');if(savedTexture){craftSki
 if(window.skinview3d){drawSkin()}else{const skinLib=document.querySelector('script[src*=skinview3d]');if(skinLib)skinLib.addEventListener('load',()=>{if(craftSkinUrl)drawSkin()})}
 applyAccent(storageGet('craft_accent','#287b50'),false);setAnimations(storageGet('craft_animations','1')!=='0');
 setTimeout(()=>{$('splash').classList.add('hide');$('app').classList.add('ready');clearTimeout(window.__craftBootFailSafe)},650);
-window.CraftLauncher={setKeyboardConnected(connected){document.body.classList.toggle('keyboard-connected',!!connected)},setNativeStorageBridge(bridge){window.AndroidLauncher=bridge},onDownloadProgress(id,received,total){const f=state.files.find(x=>x.id===id);if(!f)return;f.size=total||f.size;f.progress=total?Math.min(100,received/total*100):0;f.status=f.progress>=100?'Selesai':'Mengunduh';persistFiles();refreshFiles()},onDownloadComplete(id,size){const f=state.files.find(x=>x.id===id);if(!f)return;f.size=Number(size)||f.size;f.progress=100;f.status='Selesai';persistFiles();refreshFiles();toast('Mod tersimpan di Minecraft/mods')},onDownloadError(id,message){const f=state.files.find(x=>x.id===id);if(!f)return;f.status='Gagal: '+String(message||'unduhan gagal');f.progress=null;persistFiles();refreshFiles()},onInstallProgress(p,m){setInstallProgress(p,m)},onInstallComplete(m){setInstallProgress(100,m||'Minecraft berhasil dipasang')},onInstallError(m){if(window.AndroidLauncher&&typeof window.AndroidLauncher.setImmersiveLandscape==='function')window.AndroidLauncher.setImmersiveLandscape(false);$('installStatus').textContent='Instalasi gagal: '+String(m||'kesalahan');toast('Instalasi gagal')},onLaunchError(m){if(window.AndroidLauncher&&typeof window.AndroidLauncher.setImmersiveLandscape==='function')window.AndroidLauncher.setImmersiveLandscape(false);toast('Minecraft gagal dijalankan: '+String(m||'kesalahan'))}};
+window.CraftLauncher={
+ onRuntimeProgress(p,m){p=Math.max(0,Math.min(100,Number(p)||0));$('runtimeProgress').style.display='block';$('runtimeBar').style.width=p+'%';$('runtimeStatus').textContent=(m||'Mengunduh Java Runtime')+' · '+Math.round(p)+'%'},
+ onRuntimeComplete(m){$('runtimeBar').style.width='100%';$('runtimeStatus').textContent=m||'Java Runtime berhasil dipasang.';refreshRuntimeInfo();toast('Java Runtime siap digunakan.')},
+ onRuntimeError(m){$('runtimeStatus').textContent='Gagal: '+String(m||'kesalahan runtime');toast('Instalasi Java Runtime gagal.')},
+ onRamSaved(v){$('ramAllocation').value=v;updateRamLabel()},
+ setKeyboardConnected(connected){document.body.classList.toggle('keyboard-connected',!!connected)},setNativeStorageBridge(bridge){window.AndroidLauncher=bridge},onDownloadProgress(id,received,total){const f=state.files.find(x=>x.id===id);if(!f)return;f.size=total||f.size;f.progress=total?Math.min(100,received/total*100):0;f.status=f.progress>=100?'Selesai':'Mengunduh';persistFiles();refreshFiles()},onDownloadComplete(id,size){const f=state.files.find(x=>x.id===id);if(!f)return;f.size=Number(size)||f.size;f.progress=100;f.status='Selesai';persistFiles();refreshFiles();toast('Mod tersimpan di Minecraft/mods')},onDownloadError(id,message){const f=state.files.find(x=>x.id===id);if(!f)return;f.status='Gagal: '+String(message||'unduhan gagal');f.progress=null;persistFiles();refreshFiles()},onInstallProgress(p,m){setInstallProgress(p,m)},onInstallComplete(m){setInstallProgress(100,m||'Minecraft berhasil dipasang')},onInstallError(m){if(window.AndroidLauncher&&typeof window.AndroidLauncher.setImmersiveLandscape==='function')window.AndroidLauncher.setImmersiveLandscape(false);$('installStatus').textContent='Instalasi gagal: '+String(m||'kesalahan');toast('Instalasi gagal')},onLaunchError(m){if(window.AndroidLauncher&&typeof window.AndroidLauncher.setImmersiveLandscape==='function')window.AndroidLauncher.setImmersiveLandscape(false);toast('Minecraft gagal dijalankan: '+String(m||'kesalahan'))}};
 </script>
 </body>
 </html>
