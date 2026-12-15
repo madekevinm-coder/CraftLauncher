@@ -7,23 +7,32 @@ test -f "$ENGINE_GRADLE" || {
   exit 1
 }
 
-# The pinned upstream snapshot requests AGP 9.3.1, which is not resolving
-# reliably from Google's plugin repository in CI. Pin the published patch
-# release 9.3.3 for both Android plugins before Gradle configuration.
-python3 - "engine/build.gradle" <<'PY'
+# The pinned upstream snapshot requests AGP 9.3.1 in both the root and
+# app module build files. Keep every Android plugin declaration on 9.3.3.
+python3 - <<'PY'
 from pathlib import Path
-import re, sys
+import re
 
-path = Path(sys.argv[1])
-text = path.read_text()
-pattern = r"""(id ['"]com\.android\.(?:application|library)['"] version ['"])9\.3\.1(['"] apply false)"""
-text, count = re.subn(pattern, r"\g<1>9.3.3\g<2>", text)
-if count != 2:
-    raise SystemExit(f"Expected exactly 2 Android Gradle plugin declarations; patched {count}.")
-if "version '9.3.3' apply false" not in text:
-    raise SystemExit("AGP 9.3.3 pin verification failed.")
-path.write_text(text)
-print("Pinned Android Gradle Plugin 9.3.3 (application + library).")
+pattern = re.compile(
+    r"""(id\s+['"]com\.android\.(?:application|library)['"]\s+version\s+['"])9\.3\.1(['"])"""
+)
+patched = 0
+for path in Path("engine").rglob("*"):
+    if path.is_file() and path.suffix in (".gradle", ".kts"):
+        original = path.read_text(errors="replace")
+        updated, count = pattern.subn(r"\g<1>9.3.3\g<2>", original)
+        if count:
+            path.write_text(updated)
+            patched += count
+
+if patched < 2:
+    raise SystemExit(f"Expected at least 2 Android Gradle plugin declarations; patched {patched}.")
+for path in Path("engine").rglob("*"):
+    if path.is_file() and path.suffix in (".gradle", ".kts"):
+        data = path.read_text(errors="replace")
+        if re.search(r"""id\s+['"]com\.android\.(?:application|library)['"]\s+version\s+['"]9\.3\.1['"]""", data):
+            raise SystemExit(f"Stale AGP 9.3.1 declaration remains in {path}.")
+print(f"Pinned {patched} Android Gradle Plugin declaration(s) to 9.3.3.")
 PY
 
 python3 - "$ENGINE_GRADLE" <<'PY'
