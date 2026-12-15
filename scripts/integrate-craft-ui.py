@@ -48,6 +48,7 @@ imports = [
     "import net.kdt.pojavlaunch.tasks.MinecraftDownloader;",
     "import net.kdt.pojavlaunch.value.launcherprofiles.LauncherProfiles;",
     "import net.kdt.pojavlaunch.value.launcherprofiles.MinecraftProfile;",
+    "import net.kdt.pojavlaunch.value.MinecraftAccount;",
     "import org.json.JSONObject;",
 ]
 package_line = "package net.kdt.pojavlaunch;"
@@ -132,9 +133,8 @@ fields = r'''
             notifyCraftUi("onInstallError", JSONObject.quote("Pemasangan awal melalui tombol Mulai memakai Vanilla. Pasang Fabric/Forge melalui pengelola mod setelah versi dasar tersedia."));
             return;
         }
-        if (mAccountSpinner.getSelectedAccount() == null || !mAccountSpinner.isAccountOnline()) {
-            notifyCraftUi("onInstallError", JSONObject.quote("Masuk dengan akun Microsoft terlebih dahulu. Setelah login, tekan Mulai lagi."));
-            requestCraftMicrosoftLogin();
+        if (mAccountSpinner.getSelectedAccount() == null) {
+            notifyCraftUi("onInstallError", JSONObject.quote("Buat dan simpan akun lokal Craft Launcher terlebih dahulu."));
             return;
         }
         if (!Tools.isOnline(this)) {
@@ -186,15 +186,37 @@ fields = r'''
     }
 
     private final class CraftLauncherBridge {
+        private boolean ensureLocalAccount(String username) {
+            if (username == null || !username.matches("[A-Za-z0-9_]{3,16}")) {
+                notifyCraftUi("onInstallError", JSONObject.quote("Nama akun lokal harus 3–16 karakter."));
+                return false;
+            }
+            MinecraftAccount selected = mAccountSpinner.getSelectedAccount();
+            if (selected != null && selected.isLocal() && username.equals(selected.username)) return true;
+
+            // Use the engine local-account storage; never open the upstream login UI.
+            ExtraCore.setValue(ExtraConstants.MOJANG_LOGIN_TODO, new String[]{username, ""});
+            selected = mAccountSpinner.getSelectedAccount();
+            if (selected == null || !selected.isLocal() || !username.equals(selected.username)) {
+                notifyCraftUi("onInstallError", JSONObject.quote("Gagal membuat akun lokal di penyimpanan Minecraft."));
+                return false;
+            }
+            return true;
+        }
+
         @JavascriptInterface
         public void installMinecraft(String version, String loader, String progressCallback,
-                                     String completeCallback, String errorCallback) {
-            runOnUiThread(() -> beginCraftMinecraftDownload(version, loader));
+                                     String completeCallback, String errorCallback, String offlineName) {
+            runOnUiThread(() -> {
+                if (ensureLocalAccount(offlineName)) beginCraftMinecraftDownload(version, loader);
+            });
         }
 
         @JavascriptInterface
         public void launchMinecraft(String version, String loader, String offlineName) {
-            runOnUiThread(() -> beginCraftMinecraftDownload(version, loader));
+            runOnUiThread(() -> {
+                if (ensureLocalAccount(offlineName)) beginCraftMinecraftDownload(version, loader);
+            });
         }
 
         @JavascriptInterface
@@ -235,7 +257,7 @@ if destroy_anchor not in source:
 source = source.replace(destroy_anchor, destroy_anchor + """
         ProgressKeeper.removeListener(ProgressLayout.DOWNLOAD_MINECRAFT, mCraftProgressListener);
         if (mCraftWebView != null) {
-            ((ViewGroup) mCraftWebView.getParent()).removeView(mCraftWebView);
+            if (mCraftWebView.getParent() instanceof ViewGroup) ((ViewGroup) mCraftWebView.getParent()).removeView(mCraftWebView);
             mCraftWebView.loadUrl("about:blank");
             mCraftWebView.destroy();
             mCraftWebView = null;
