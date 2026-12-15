@@ -86,6 +86,23 @@ fields = r'''
         mCraftWebView.post(() -> mCraftWebView.evaluateJavascript(javascript, null));
     }
 
+    private final androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks mCraftAuthCallback =
+            new androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks() {
+        @Override public void onFragmentResumed(androidx.fragment.app.FragmentManager fm,
+                                                androidx.fragment.app.Fragment fragment) {
+            if (fragment instanceof MainMenuFragment && mCraftWebView != null) {
+                mCraftWebView.setVisibility(View.VISIBLE);
+                fm.unregisterFragmentLifecycleCallbacks(this);
+            }
+        }
+    };
+
+    private void requestCraftMicrosoftLogin() {
+        if (mCraftWebView != null) mCraftWebView.setVisibility(View.GONE);
+        getSupportFragmentManager().registerFragmentLifecycleCallbacks(mCraftAuthCallback, true);
+        ExtraCore.setValue(ExtraConstants.SELECT_AUTH_METHOD, true);
+    }
+
     private void setupCraftLauncherUi() {
         mCraftWebView = new WebView(this);
         mCraftWebView.setBackgroundColor(Color.rgb(243, 245, 241));
@@ -115,7 +132,7 @@ fields = r'''
         }
         if (mAccountSpinner.getSelectedAccount() == null || !mAccountSpinner.isAccountOnline()) {
             notifyCraftUi("onInstallError", JSONObject.quote("Masuk dengan akun Microsoft terlebih dahulu. Setelah login, tekan Mulai lagi."));
-            ExtraCore.setValue(ExtraConstants.SELECT_AUTH_METHOD, true);
+            requestCraftMicrosoftLogin();
             return;
         }
         if (!Tools.isOnline(this)) {
