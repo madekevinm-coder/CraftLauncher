@@ -169,6 +169,10 @@ strings = app / "src/main/res/values/strings.xml"
 if strings.exists():
     data = strings.read_text()
     data = data.replace("Amethyst has unexpectedly crashed", "Craft Launcher mengalami gangguan")
+    data = data.replace('<string name="app_name" translatable="false">Amethyst</string>',
+                        '<string name="app_name" translatable="false">Craft Launcher</string>')
+    data = data.replace('<string name="error_fatal">Amethyst has unexpectedly crashed</string>',
+                        '<string name="error_fatal">Craft Launcher mengalami gangguan</string>')
     strings.write_text(data)
 print("CraftLauncher adaptive and legacy launcher icons replaced.")
 PY
