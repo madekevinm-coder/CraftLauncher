@@ -332,4 +332,150 @@ source = source.replace(on_resume_anchor, on_resume_anchor + """
         }
 """, 1)
 JAVA.write_text(source)
+
+# Native Android image chooser for WebView file inputs, disable browser copy menus,
+# and force the launcher itself to open in landscape as requested.
+python3 - <<'PY'
+from pathlib import Path
+p = Path("engine/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/LauncherActivity.java")
+s = p.read_text()
+imports = [
+    "import android.content.Intent;",
+    "import android.net.Uri;",
+    "import android.webkit.ValueCallback;",
+]
+anchor = "package net.kdt.pojavlaunch;"
+missing = [x for x in imports if x not in s]
+s = s.replace(anchor, anchor + "\n" + "\n".join(missing), 1)
+field_anchor = "private WebView mCraftWebView;"
+if field_anchor not in s: raise SystemExit("WebView field anchor missing")
+s = s.replace(field_anchor, field_anchor + """
+    private ValueCallback<Uri[]> mCraftFileChooser;
+    private static final int CRAFT_FILE_CHOOSER_REQUEST = 48120;
+""", 1)
+s = s.replace(
+    "mCraftWebView.setWebChromeClient(new WebChromeClient());",
+    """mCraftWebView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> callback,
+                    FileChooserParams params) {
+                if (mCraftFileChooser != null) mCraftFileChooser.onReceiveValue(null);
+                mCraftFileChooser = callback;
+                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("image/*");
+                try {
+                    startActivityForResult(Intent.createChooser(intent, "Pilih skin Minecraft"),
+                            CRAFT_FILE_CHOOSER_REQUEST);
+                    return true;
+                } catch (Throwable error) {
+                    mCraftFileChooser = null;
+                    callback.onReceiveValue(null);
+                    android.util.Log.e("CraftLauncher", "Unable to open image picker", error);
+                    return false;
+                }
+            }
+        });
+        mCraftWebView.setLongClickable(false);
+        mCraftWebView.setOnLongClickListener(view -> true);""", 1)
+result_anchor = "protected void onDestroy() {"
+if result_anchor not in s: raise SystemExit("onDestroy anchor missing for chooser result")
+s = s.replace(result_anchor, """@Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == CRAFT_FILE_CHOOSER_REQUEST && mCraftFileChooser != null) {
+            Uri[] result = resultCode == RESULT_OK && data != null && data.getData() != null
+                    ? new Uri[]{data.getData()} : null;
+            mCraftFileChooser.onReceiveValue(result);
+            mCraftFileChooser = null;
+        }
+    }
+
+    """ + result_anchor, 1)
+# The launcher is landscape immediately, including first startup.
+needle = "super.onCreate(savedInstanceState);"
+if s.count(needle) != 1: raise SystemExit("onCreate anchor is not unique")
+s = s.replace(needle, needle + """
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+""", 1)
+p.write_text(s)
+PY
+
+# Add progress observation for the JRE unpack/download phase.
+python3 - <<'PY'
+from pathlib import Path
+p=Path("engine/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/LauncherActivity.java")
+s=p.read_text()
+line="ProgressKeeper.addListener(ProgressLayout.DOWNLOAD_MINECRAFT, mCraftProgressListener);"
+if line not in s: raise SystemExit("Minecraft progress listener registration missing")
+s=s.replace(line, line+"\n        ProgressKeeper.addListener(ProgressLayout.UNPACK_RUNTIME, mCraftProgressListener);", 1)
+line="ProgressKeeper.removeListener(ProgressLayout.DOWNLOAD_MINECRAFT, mCraftProgressListener);"
+if line not in s: raise SystemExit("Minecraft progress listener removal missing")
+s=s.replace(line, line+"\n        ProgressKeeper.removeListener(ProgressLayout.UNPACK_RUNTIME, mCraftProgressListener);", 1)
+p.write_text(s)
+PY
+
+# Verify the official ARM64 Java 21 archive before extraction; retry bad/incomplete downloads.
+python3 - <<'PY'
+from pathlib import Path
+p=Path("engine/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/NewJREUtil.java")
+s=p.read_text()
+helper = """
+    private static String sha256File(File file) throws IOException {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            try (FileInputStream input = new FileInputStream(file)) {
+                byte[] buffer = new byte[65536];
+                int count;
+                while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+            }
+            StringBuilder hex = new StringBuilder();
+            for (byte value : digest.digest()) hex.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException error) {
+            throw new IOException("SHA-256 is unavailable", error);
+        }
+    }
+
+"""
+anchor="    /**\n     * @return whether installation was successful or not\n     */\n    private static void tryDownloadRuntime"
+if anchor not in s: raise SystemExit("JRE download method anchor missing")
+s=s.replace(anchor, helper+anchor, 1)
+old="""            DownloadUtils.downloadFileMonitored(
+                    getJreSource(javaVersion, arch),
+                    outputFile,
+                    null,
+                    monitor
+            );
+            String jreName = "External-" + javaVersion;"""
+new="""            int attempts = 0;
+            while (true) {
+                if (outputFile.exists() && !outputFile.delete())
+                    throw new IOException("Cannot remove incomplete Java runtime archive");
+                try {
+                    DownloadUtils.downloadFileMonitored(
+                            getJreSource(javaVersion, arch), outputFile, null, monitor);
+                    if (javaVersion == 21 && "arm64".equals(arch)) {
+                        final long expectedSize = 28675516L;
+                        final String expectedSha256 = "8d41ec401ee59f7722df60ed991f81ad146e130452804bfdd8a05d3436f7bbfe";
+                        if (outputFile.length() != expectedSize
+                                || !expectedSha256.equals(sha256File(outputFile))) {
+                            throw new IOException("Java 21 ARM64 archive failed integrity verification");
+                        }
+                    }
+                    break;
+                } catch (IOException downloadError) {
+                    if (outputFile.exists()) outputFile.delete();
+                    attempts++;
+                    if (attempts >= 3) throw downloadError;
+                    Log.w("NewJREAuto", "Java runtime download attempt " + attempts + " failed; retrying", downloadError);
+                }
+            }
+            String jreName = "External-" + javaVersion;"""
+if old not in s: raise SystemExit("JRE download block changed; refusing unsafe patch")
+s=s.replace(old,new,1)
+p.write_text(s)
+print("Added verified/retried Java 21 ARM64 download and native Android image chooser.")
+PY
+
 print("Integrated CraftLauncher UI, local-skin storage, online downloads for local accounts, and game-only landscape mode.")
