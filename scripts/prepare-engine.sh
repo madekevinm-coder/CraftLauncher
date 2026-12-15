@@ -8,7 +8,7 @@ test -f "$ENGINE_GRADLE" || {
 }
 
 # The pinned upstream snapshot requests AGP 9.3.1 in both the root and
-# app module build files. Keep every Android plugin declaration on 9.3.3.
+# app module build files. Keep every Android plugin declaration on 9.3.1.
 python3 - <<'PY'
 from pathlib import Path
 import re
@@ -20,7 +20,7 @@ patched = 0
 for path in Path("engine").rglob("*"):
     if path.is_file() and path.suffix in (".gradle", ".kts"):
         original = path.read_text(errors="replace")
-        updated, count = pattern.subn(r"\g<1>9.3.3\g<2>", original)
+        updated, count = pattern.subn(r"\g<1>9.3.1\g<2>", original)
         if count:
             path.write_text(updated)
             patched += count
@@ -32,7 +32,7 @@ for path in Path("engine").rglob("*"):
         data = path.read_text(errors="replace")
         if re.search(r"""id\s+['"]com\.android\.(?:application|library)['"]\s+version\s+['"]9\.3\.1['"]""", data):
             raise SystemExit(f"Stale AGP 9.3.1 declaration remains in {path}.")
-print(f"Pinned {patched} Android Gradle Plugin declaration(s) to 9.3.3.")
+print(f"Pinned {patched} Android Gradle Plugin declaration(s) to 9.3.1.")
 PY
 
 # Google Maven publishes the AGP implementation artifact, but plugin-marker
