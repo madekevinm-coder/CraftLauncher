@@ -60,6 +60,12 @@ imports = [
     "import net.kdt.pojavlaunch.value.launcherprofiles.LauncherProfiles;",
     "import net.kdt.pojavlaunch.value.launcherprofiles.MinecraftProfile;",
     "import net.kdt.pojavlaunch.value.MinecraftAccount;",
+    "import org.json.JSONArray;",
+    "import net.kdt.pojavlaunch.prefs.screens.LauncherPreferenceJavaFragment;",
+    "import net.kdt.pojavlaunch.prefs.screens.LauncherPreferenceVideoFragment;",
+    "import net.kdt.pojavlaunch.prefs.LauncherPreferences;",
+    "import net.kdt.pojavlaunch.multirt.Runtime;",
+    "import net.kdt.pojavlaunch.multirt.MultiRTUtils;",
     "import org.json.JSONObject;",
     "import android.util.Base64;",
     "import java.io.FileOutputStream;",
@@ -113,6 +119,21 @@ fields = r'''
         });
     }
 
+    private final ProgressListener mCraftRuntimeProgressListener = new ProgressListener() {
+        @Override public void onProgressStarted() {
+            notifyCraftUi("onRuntimeProgress", "0", JSONObject.quote("Menyiapkan Java Runtime..."));
+        }
+        @Override public void onProgressUpdated(int progress, int resid, Object... values) {
+            String message = "";
+            try {
+                if (resid != -1) message = getString(resid, values);
+                else if (values != null && values.length > 0 && values[0] != null) message = String.valueOf(values[0]);
+            } catch (Throwable ignored) {}
+            notifyCraftUi("onRuntimeProgress", String.valueOf(progress), JSONObject.quote(message));
+        }
+        @Override public void onProgressEnded() {}
+    };
+
     private final androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks mCraftAuthCallback =
             new androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks() {
         @Override public void onFragmentResumed(androidx.fragment.app.FragmentManager fm,
@@ -146,6 +167,7 @@ fields = r'''
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         mCraftWebView.loadUrl("file:///android_asset/index.html");
         ProgressKeeper.addListener(ProgressLayout.DOWNLOAD_MINECRAFT, mCraftProgressListener);
+        ProgressKeeper.addListener(ProgressLayout.UNPACK_RUNTIME, mCraftRuntimeProgressListener);
     }
 
     private void beginCraftMinecraftDownload(String requestedVersion, String requestedLoader) {
@@ -255,6 +277,126 @@ fields = r'''
         }
 
         @JavascriptInterface
+        public String getRuntimeInfo() {
+            try {
+                LauncherProfiles.load();
+                String selected = Tools.getSelectedRuntime(LauncherProfiles.getCurrentProfile());
+                JSONArray installed = new JSONArray();
+                for (Runtime runtime : MultiRTUtils.getInstalledRuntimes()) {
+                    JSONObject item = new JSONObject();
+                    item.put("name", runtime.name);
+                    item.put("javaVersion", runtime.javaVersion);
+                    item.put("architecture", runtime.arch);
+                    item.put("selected", runtime.name.equals(selected));
+                    installed.put(item);
+                }
+                JSONObject result = new JSONObject();
+                result.put("architecture", Architecture.archAsString(Architecture.getDeviceArchitecture()));
+                result.put("installed", installed);
+                return result.toString();
+            } catch (Throwable error) {
+                return "{\\"error\\":" + JSONObject.quote(String.valueOf(error.getMessage())) + "}";
+            }
+        }
+
+        @JavascriptInterface
+        public String getMemoryInfo() {
+            try {
+                int total = Tools.getTotalDeviceMemory(LauncherActivity.this);
+                int max = (Architecture.is32BitsDevice() || total < 2048)
+                        ? Math.min(1024, total) : total - (total < 3064 ? 800 : 1024);
+                int min = getResources().getInteger(R.integer.memory_seekbar_min);
+                JSONObject result = new JSONObject();
+                result.put("total", total);
+                result.put("minimum", min);
+                result.put("maximum", Math.max(min, max));
+                result.put("allocated", LauncherPreferences.PREF_RAM_ALLOCATION);
+                return result.toString();
+            } catch (Throwable error) {
+                return "{\\"error\\":" + JSONObject.quote(String.valueOf(error.getMessage())) + "}";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean setMemoryAllocation(int requestedMb) {
+            try {
+                int total = Tools.getTotalDeviceMemory(LauncherActivity.this);
+                int max = (Architecture.is32BitsDevice() || total < 2048)
+                        ? Math.min(1024, total) : total - (total < 3064 ? 800 : 1024);
+                int min = getResources().getInteger(R.integer.memory_seekbar_min);
+                int value = Math.max(min, Math.min(Math.max(min, max), requestedMb));
+                LauncherPreferences.PREF_RAM_ALLOCATION = value;
+                LauncherPreferences.DEFAULT_PREF.edit().putInt("allocation", value).apply();
+                notifyCraftUi("onRamSaved", String.valueOf(value));
+                return true;
+            } catch (Throwable error) {
+                android.util.Log.e("CraftLauncher", "Failed to save RAM allocation", error);
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void downloadJavaRuntime(int javaVersion) {
+            if (!NewJREUtil.isJavaVersionAvailableForDownload(javaVersion)) {
+                notifyCraftUi("onRuntimeError", JSONObject.quote("Versi Java tidak tersedia."));
+                return;
+            }
+            Thread worker = new Thread(() -> {
+                try {
+                    Runtime runtime = NewJREUtil.downloadExternalRuntime(LauncherActivity.this, javaVersion);
+                    LauncherProfiles.load();
+                    MinecraftProfile profile = LauncherProfiles.getCurrentProfile();
+                    if (profile == null) throw new IllegalStateException("Profil Minecraft aktif tidak ditemukan.");
+                    profile.javaDir = Tools.LAUNCHERPROFILES_RTPREFIX + runtime.name;
+                    LauncherProfiles.write();
+                    notifyCraftUi("onRuntimeComplete", JSONObject.quote("Java " + runtime.javaVersion
+                            + " ARM/runtime " + runtime.arch + " berhasil dipasang dan dipilih."));
+                } catch (Throwable error) {
+                    android.util.Log.e("CraftLauncher", "Java runtime installation failed", error);
+                    notifyCraftUi("onRuntimeError", JSONObject.quote(String.valueOf(error.getMessage())));
+                }
+            }, "CraftLauncher-JRE-" + javaVersion);
+            worker.start();
+        }
+
+        @JavascriptInterface
+        public boolean selectJavaRuntime(int javaVersion) {
+            try {
+                Runtime runtime = MultiRTUtils.forceReread("External-" + javaVersion);
+                if (runtime.versionString == null || runtime.javaVersion != javaVersion
+                        || Architecture.archAsInt(runtime.arch) != Architecture.getDeviceArchitecture()) return false;
+                LauncherProfiles.load();
+                MinecraftProfile profile = LauncherProfiles.getCurrentProfile();
+                if (profile == null) return false;
+                profile.javaDir = Tools.LAUNCHERPROFILES_RTPREFIX + runtime.name;
+                LauncherProfiles.write();
+                notifyCraftUi("onRuntimeComplete", JSONObject.quote("Java " + javaVersion + " dipilih."));
+                return true;
+            } catch (Throwable error) {
+                android.util.Log.e("CraftLauncher", "Could not select Java runtime", error);
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void openNativeVideoSettings() {
+            runOnUiThread(() -> {
+                if (mCraftWebView != null) mCraftWebView.setVisibility(View.GONE);
+                getSupportFragmentManager().registerFragmentLifecycleCallbacks(mCraftAuthCallback, true);
+                Tools.swapFragment(LauncherActivity.this, LauncherPreferenceVideoFragment.class, "CRAFT_VIDEO_SETTINGS", null);
+            });
+        }
+
+        @JavascriptInterface
+        public void openNativeJavaSettings() {
+            runOnUiThread(() -> {
+                if (mCraftWebView != null) mCraftWebView.setVisibility(View.GONE);
+                getSupportFragmentManager().registerFragmentLifecycleCallbacks(mCraftAuthCallback, true);
+                Tools.swapFragment(LauncherActivity.this, LauncherPreferenceJavaFragment.class, "CRAFT_JAVA_SETTINGS", null);
+            });
+        }
+
+        @JavascriptInterface
         public boolean saveLocalSkin(String username, String base64Png) {
             if (username == null || !username.matches("[A-Za-z0-9_]{3,16}")
                     || base64Png == null || base64Png.length() > 3_000_000) return false;
@@ -307,6 +449,7 @@ if destroy_anchor not in source:
     raise SystemExit("LauncherActivity onDestroy anchor not found.")
 source = source.replace(destroy_anchor, destroy_anchor + """
         ProgressKeeper.removeListener(ProgressLayout.DOWNLOAD_MINECRAFT, mCraftProgressListener);
+        ProgressKeeper.removeListener(ProgressLayout.UNPACK_RUNTIME, mCraftRuntimeProgressListener);
         if (mCraftWebView != null) {
             if (mCraftWebView.getParent() instanceof ViewGroup) ((ViewGroup) mCraftWebView.getParent()).removeView(mCraftWebView);
             mCraftWebView.loadUrl("about:blank");
