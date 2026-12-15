@@ -52,3 +52,5 @@ if 'resValue "string", "app_name", "Craft Launcher"' not in text:
 path.write_text(text)
 print("Prepared engine: Craft Launcher label + arm64-v8a ABI.")
 PY
+
+python3 scripts/integrate-craft-ui.py

@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+from pathlib import Path
+import re, shutil
+
+ROOT = Path.cwd()
+ENGINE = ROOT / "engine"
+APP = ENGINE / "app_pojavlauncher"
+JAVA = APP / "src/main/java/net/kdt/pojavlaunch/LauncherActivity.java"
+ASSETS = APP / "src/main/assets"
+UI = ROOT / "ui"
+
+if not (UI / "index.html").is_file() or not (UI / "craft_launcher_logo.png").is_file():
+    raise SystemExit("CraftLauncher UI/logo assets are missing.")
+if not JAVA.is_file():
+    raise SystemExit("Pinned Amethyst LauncherActivity.java was not found.")
+
+ASSETS.mkdir(parents=True, exist_ok=True)
+shutil.copy2(UI / "index.html", ASSETS / "index.html")
+shutil.copy2(UI / "craft_launcher_logo.png", ASSETS / "craft_launcher_logo.png")
+
+# Keep the CraftLauncher identity in the Android app icon slots too.
+for folder in (APP / "src/main/res").glob("mipmap-*"):
+    if folder.is_dir():
+        for name in ("ic_launcher.png", "ic_launcher_round.png"):
+            target = folder / name
+            if target.exists():
+                shutil.copy2(UI / "craft_launcher_logo.png", target)
+
+source = JAVA.read_text()
+if "class CraftLauncherBridge" in source:
+    print("CraftLauncher native bridge already integrated; assets refreshed.")
+    raise SystemExit(0)
+
+imports = [
+    "import android.content.pm.ActivityInfo;",
+    "import android.graphics.Color;",
+    "import android.view.ViewGroup;",
+    "import android.webkit.JavascriptInterface;",
+    "import android.webkit.WebChromeClient;",
+    "import android.webkit.WebView;",
+    "import android.webkit.WebViewClient;",
+    "import android.widget.FrameLayout;",
+    "import net.kdt.pojavlaunch.progresskeeper.ProgressListener;",
+    "import net.kdt.pojavlaunch.progresskeeper.ProgressKeeper;",
+    "import net.kdt.pojavlaunch.lifecycle.ContextAwareDoneListener;",
+    "import net.kdt.pojavlaunch.tasks.AsyncMinecraftDownloader;",
+    "import net.kdt.pojavlaunch.tasks.AsyncVersionList;",
+    "import net.kdt.pojavlaunch.tasks.MinecraftDownloader;",
+    "import net.kdt.pojavlaunch.value.launcherprofiles.LauncherProfiles;",
+    "import net.kdt.pojavlaunch.value.launcherprofiles.MinecraftProfile;",
+    "import org.json.JSONObject;",
+]
+for imp in imports:
+    if imp not in source:
+        source = source.replace("import android.app.Activity;", "import android.app.Activity;\n" + imp, 1)
+
+field_anchor = "public static final String SETTING_FRAGMENT_TAG = \"SETTINGS_FRAGMENT\";"
+fields = r'''
+    private WebView mCraftWebView;
+
+    private final ProgressListener mCraftProgressListener = new ProgressListener() {
+        @Override public void onProgressStarted() {
+            notifyCraftUi("onInstallProgress", "0", JSONObject.quote("Menyiapkan unduhan Minecraft..."));
+        }
+        @Override public void onProgressUpdated(int progress, int resid, Object... values) {
+            String message = "";
+            try {
+                if (resid != -1) message = getString(resid, values);
+                else if (values != null && values.length > 0 && values[0] != null) message = String.valueOf(values[0]);
+            } catch (Throwable ignored) {}
+            notifyCraftUi("onInstallProgress", String.valueOf(progress), JSONObject.quote(message));
+        }
+        @Override public void onProgressEnded() {}
+    };
+
+    private void notifyCraftUi(String callback, String... args) {
+        if (mCraftWebView == null) return;
+        StringBuilder call = new StringBuilder("window.CraftLauncher && window.CraftLauncher.")
+                .append(callback).append("(");
+        for (int i = 0; i < args.length; i++) {
+            if (i > 0) call.append(",");
+            call.append(args[i]);
+        }
+        call.append(");");
+        final String javascript = call.toString();
+        mCraftWebView.post(() -> mCraftWebView.evaluateJavascript(javascript, null));
+    }
+
+    private void setupCraftLauncherUi() {
+        mCraftWebView = new WebView(this);
+        mCraftWebView.setBackgroundColor(Color.rgb(243, 245, 241));
+        mCraftWebView.getSettings().setJavaScriptEnabled(true);
+        mCraftWebView.getSettings().setDomStorageEnabled(true);
+        mCraftWebView.getSettings().setAllowFileAccess(true);
+        mCraftWebView.getSettings().setAllowContentAccess(true);
+        mCraftWebView.getSettings().setJavaScriptCanOpenWindowsAutomatically(false);
+        mCraftWebView.setWebChromeClient(new WebChromeClient());
+        mCraftWebView.setWebViewClient(new WebViewClient());
+        mCraftWebView.addJavascriptInterface(new CraftLauncherBridge(), "AndroidLauncher");
+        ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+        decor.addView(mCraftWebView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        mCraftWebView.loadUrl("file:///android_asset/index.html");
+        ProgressKeeper.addListener(ProgressLayout.DOWNLOAD_MINECRAFT, mCraftProgressListener);
+    }
+
+    private void beginCraftMinecraftDownload(String requestedVersion, String requestedLoader) {
+        if (requestedVersion == null || !requestedVersion.matches("[A-Za-z0-9._-]{1,64}")) {
+            notifyCraftUi("onInstallError", JSONObject.quote("Versi Minecraft tidak valid."));
+            return;
+        }
+        if (requestedLoader != null && !requestedLoader.equalsIgnoreCase("vanilla")) {
+            notifyCraftUi("onInstallError", JSONObject.quote("Pemasangan awal melalui tombol Mulai memakai Vanilla. Pasang Fabric/Forge melalui pengelola mod setelah versi dasar tersedia."));
+            return;
+        }
+        if (mAccountSpinner.getSelectedAccount() == null || !mAccountSpinner.isAccountOnline()) {
+            notifyCraftUi("onInstallError", JSONObject.quote("Masuk dengan akun Microsoft terlebih dahulu. Setelah login, tekan Mulai lagi."));
+            ExtraCore.setValue(ExtraConstants.SELECT_AUTH_METHOD, true);
+            return;
+        }
+        if (!Tools.isOnline(this)) {
+            notifyCraftUi("onInstallError", JSONObject.quote("Koneksi internet diperlukan untuk mengunduh Minecraft."));
+            return;
+        }
+
+        final String normalized = AsyncMinecraftDownloader.normalizeVersionId(requestedVersion);
+        JMinecraftVersionList.Version versionInfo = AsyncMinecraftDownloader.getListedVersion(normalized);
+        if (versionInfo == null) {
+            notifyCraftUi("onInstallProgress", "0", JSONObject.quote("Memuat daftar versi resmi Minecraft..."));
+            new AsyncVersionList().getVersionList(versions -> {
+                ExtraCore.setValue(ExtraConstants.RELEASE_TABLE, versions);
+                runOnUiThread(() -> beginCraftMinecraftDownload(requestedVersion, requestedLoader));
+            }, false);
+            return;
+        }
+
+        try {
+            LauncherProfiles.load();
+            String profileKey = LauncherPreferences.DEFAULT_PREF.getString(
+                    LauncherPreferences.PREF_KEY_CURRENT_PROFILE, "");
+            if (profileKey == null || !LauncherProfiles.mainProfileJson.profiles.containsKey(profileKey)) {
+                profileKey = LauncherProfiles.mainProfileJson.profiles.keySet().iterator().next();
+                LauncherPreferences.DEFAULT_PREF.edit()
+                        .putString(LauncherPreferences.PREF_KEY_CURRENT_PROFILE, profileKey).apply();
+            }
+            MinecraftProfile profile = LauncherProfiles.mainProfileJson.profiles.get(profileKey);
+            if (profile == null) throw new IllegalStateException("Profil Minecraft tidak tersedia.");
+            profile.lastVersionId = normalized;
+            LauncherProfiles.write();
+        } catch (Throwable error) {
+            notifyCraftUi("onInstallError", JSONObject.quote("Gagal menyiapkan profil: " + error.getMessage()));
+            return;
+        }
+
+        notifyCraftUi("onInstallProgress", "0", JSONObject.quote("Menyiapkan " + normalized + " · mengunduh file resmi Minecraft..."));
+        final ContextAwareDoneListener autoLaunch = new ContextAwareDoneListener(this, normalized);
+        new MinecraftDownloader().start(this, versionInfo, normalized, new AsyncMinecraftDownloader.DoneListener() {
+            @Override public void onDownloadDone() {
+                notifyCraftUi("onInstallComplete", JSONObject.quote("Unduhan selesai. Membuka Minecraft " + normalized + "..."));
+                autoLaunch.onDownloadDone();
+            }
+            @Override public void onDownloadFailed(Throwable error) {
+                notifyCraftUi("onInstallError", JSONObject.quote("Unduhan gagal: " + String.valueOf(error.getMessage())));
+                autoLaunch.onDownloadFailed(error);
+            }
+        });
+    }
+
+    private final class CraftLauncherBridge {
+        @JavascriptInterface
+        public void installMinecraft(String version, String loader, String progressCallback,
+                                     String completeCallback, String errorCallback) {
+            runOnUiThread(() -> beginCraftMinecraftDownload(version, loader));
+        }
+
+        @JavascriptInterface
+        public void launchMinecraft(String version, String loader, String offlineName) {
+            runOnUiThread(() -> beginCraftMinecraftDownload(version, loader));
+        }
+
+        @JavascriptInterface
+        public void setImmersiveLandscape(boolean enabled) {
+            runOnUiThread(() -> {
+                setRequestedOrientation(enabled ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                if (enabled) {
+                    getWindow().getDecorView().setSystemUiVisibility(
+                            View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                } else {
+                    getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void showMessage(String message) {
+            runOnUiThread(() -> Toast.makeText(LauncherActivity.this,
+                    message == null ? "" : message.substring(0, Math.min(180, message.length())),
+                    Toast.LENGTH_SHORT).show());
+        }
+    }
+'''
+if field_anchor not in source:
+    raise SystemExit("LauncherActivity field insertion anchor not found.")
+source = source.replace(field_anchor, field_anchor + "\n" + fields, 1)
+
+oncreate_anchor = "mProgressLayout.observe(ProgressLayout.DOWNLOAD_VERSION_LIST);"
+if source.count(oncreate_anchor) != 1:
+    raise SystemExit("LauncherActivity onCreate integration anchor not unique.")
+source = source.replace(oncreate_anchor, oncreate_anchor + "\n        setupCraftLauncherUi();", 1)
+
+destroy_anchor = "protected void onDestroy() {"
+if destroy_anchor not in source:
+    raise SystemExit("LauncherActivity onDestroy anchor not found.")
+source = source.replace(destroy_anchor, destroy_anchor + """
+        ProgressKeeper.removeListener(ProgressLayout.DOWNLOAD_MINECRAFT, mCraftProgressListener);
+        if (mCraftWebView != null) {
+            ((ViewGroup) mCraftWebView.getParent()).removeView(mCraftWebView);
+            mCraftWebView.loadUrl("about:blank");
+            mCraftWebView.destroy();
+            mCraftWebView = null;
+        }
+""", 1)
+
+JAVA.write_text(source)
+print("Integrated CraftLauncher WebView UI and native Minecraft download/auto-launch bridge.")
