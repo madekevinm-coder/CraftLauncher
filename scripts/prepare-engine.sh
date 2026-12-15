@@ -74,7 +74,7 @@ print("Prepared CraftLauncher package identity, label, authorities and arm64-v8a
 PY
 
 # Replace Amethyst adaptive/legacy launcher artwork with the approved CraftLauncher logo.
-python3 - "$APP" "$UI/craft_launcher_logo.png" <<'PY'
+python3 - "engine/app_pojavlauncher" "ui/craft_launcher_logo.png" <<'PY'
 from pathlib import Path
 from PIL import Image, ImageOps
 import sys
