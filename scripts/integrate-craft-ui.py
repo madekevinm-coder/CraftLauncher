@@ -313,7 +313,7 @@ fields = r'''
                 result.put("allocated", LauncherPreferences.PREF_RAM_ALLOCATION);
                 return result.toString();
             } catch (Throwable error) {
-                return "{\\"error\\":" + JSONObject.quote(String.valueOf(error.getMessage())) + "}";
+                return "{\"error\":" + JSONObject.quote(String.valueOf(error.getMessage())) + "}";
             }
         }
 
