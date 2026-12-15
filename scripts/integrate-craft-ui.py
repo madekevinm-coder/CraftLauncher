@@ -580,4 +580,231 @@ PY
 print("Added verified/retried Java 21 ARM64 download and native Android image chooser.")
 PY
 
-print("Integrated CraftLauncher UI, local-skin storage, online downloads for local accounts, and game-only landscape mode.")
+
+# Native Android image picker, landscape startup, disabled WebView copy menu,
+# verified Java 21 archive download, and real Modrinth mod file operations.
+source = JAVA.read_text()
+extra_imports = [
+    "import android.content.Intent;",
+    "import android.net.Uri;",
+    "import android.webkit.ValueCallback;",
+    "import java.net.HttpURLConnection;",
+    "import java.net.URL;",
+    "import java.io.InputStream;",
+    "import java.util.concurrent.ExecutorService;",
+    "import java.util.concurrent.Executors;",
+]
+source = source.replace(package_line, package_line + "\n" + "\n".join(
+    imp for imp in extra_imports if imp not in source), 1)
+
+webview_field = "private WebView mCraftWebView;"
+if webview_field not in source:
+    raise SystemExit("CraftLauncher WebView field missing.")
+source = source.replace(webview_field, webview_field + """
+    private ValueCallback<Uri[]> mCraftFileChooser;
+    private static final int CRAFT_FILE_CHOOSER_REQUEST = 48120;
+    private final ExecutorService mCraftModExecutor = Executors.newSingleThreadExecutor();
+""", 1)
+
+source = source.replace(
+    "mCraftWebView.setWebChromeClient(new WebChromeClient());",
+    """mCraftWebView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> callback,
+                    FileChooserParams params) {
+                if (mCraftFileChooser != null) mCraftFileChooser.onReceiveValue(null);
+                mCraftFileChooser = callback;
+                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("image/*");
+                try {
+                    startActivityForResult(Intent.createChooser(intent, "Pilih skin Minecraft"),
+                            CRAFT_FILE_CHOOSER_REQUEST);
+                    return true;
+                } catch (Throwable error) {
+                    mCraftFileChooser = null;
+                    callback.onReceiveValue(null);
+                    android.util.Log.e("CraftLauncher", "Unable to open image picker", error);
+                    return false;
+                }
+            }
+        });
+        mCraftWebView.setLongClickable(false);
+        mCraftWebView.setOnLongClickListener(view -> true);""", 1)
+if "public boolean onShowFileChooser" not in source:
+    raise SystemExit("Android image picker integration failed.")
+
+oncreate = "super.onCreate(savedInstanceState);"
+if source.count(oncreate) != 1:
+    raise SystemExit("Unexpected onCreate layout; cannot set landscape safely.")
+source = source.replace(oncreate, oncreate + """
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+""", 1)
+
+destroy_anchor = "protected void onDestroy() {"
+if destroy_anchor not in source:
+    raise SystemExit("onDestroy anchor missing.")
+source = source.replace(destroy_anchor, """@Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == CRAFT_FILE_CHOOSER_REQUEST && mCraftFileChooser != null) {
+            Uri[] result = resultCode == RESULT_OK && data != null && data.getData() != null
+                    ? new Uri[]{data.getData()} : null;
+            mCraftFileChooser.onReceiveValue(result);
+            mCraftFileChooser = null;
+        }
+    }
+
+    """ + destroy_anchor, 1)
+
+# Expose runtime extraction/download progress to the UI as well as Minecraft file progress.
+runtime_listener = "ProgressKeeper.addListener(ProgressLayout.DOWNLOAD_MINECRAFT, mCraftProgressListener);"
+if runtime_listener not in source: raise SystemExit("Download progress listener anchor missing.")
+source = source.replace(runtime_listener, runtime_listener + "\n        ProgressKeeper.addListener(ProgressLayout.UNPACK_RUNTIME, mCraftProgressListener);", 1)
+runtime_remove = "ProgressKeeper.removeListener(ProgressLayout.DOWNLOAD_MINECRAFT, mCraftProgressListener);"
+if runtime_remove not in source: raise SystemExit("Download progress removal anchor missing.")
+source = source.replace(runtime_remove, runtime_remove + "\n        ProgressKeeper.removeListener(ProgressLayout.UNPACK_RUNTIME, mCraftProgressListener);", 1)
+
+bridge_anchor = """        @JavascriptInterface
+        public void showMessage(String message) {"""
+if bridge_anchor not in source: raise SystemExit("Bridge insertion anchor missing.")
+bridge_methods = r'''
+        @JavascriptInterface
+        public void downloadFile(String fileUrl, String fileName, String downloadId, String contentType) {
+            if (fileUrl == null || fileName == null || downloadId == null
+                    || !fileName.matches("[A-Za-z0-9._-]{1,180}")
+                    || !fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".jar")
+                    || !"mod".equals(contentType)) {
+                notifyCraftUi("onDownloadError", JSONObject.quote(downloadId), JSONObject.quote("File mod tidak valid."));
+                return;
+            }
+            mCraftModExecutor.execute(() -> {
+                HttpURLConnection connection = null;
+                File partial = null;
+                try {
+                    URL url = new URL(fileUrl);
+                    if (!"https".equalsIgnoreCase(url.getProtocol())
+                            || !("cdn.modrinth.com".equalsIgnoreCase(url.getHost())
+                                || url.getHost().endsWith(".modrinth.com"))) {
+                        throw new IOException("Sumber unduhan mod tidak diizinkan.");
+                    }
+                    File mods = new File(Tools.DIR_GAME_NEW, "mods");
+                    if (!mods.exists() && !mods.mkdirs()) throw new IOException("Folder mods tidak dapat dibuat.");
+                    File target = new File(mods, fileName);
+                    partial = new File(mods, fileName + ".part");
+                    connection = (HttpURLConnection) url.openConnection();
+                    connection.setConnectTimeout(20000);
+                    connection.setReadTimeout(30000);
+                    connection.setInstanceFollowRedirects(true);
+                    connection.setRequestProperty("User-Agent", "CraftLauncher/0.1");
+                    connection.connect();
+                    int status = connection.getResponseCode();
+                    if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
+                    long total = connection.getContentLengthLong();
+                    try (InputStream input = connection.getInputStream();
+                         FileOutputStream output = new FileOutputStream(partial)) {
+                        byte[] buffer = new byte[65536];
+                        long received = 0;
+                        int count;
+                        while ((count = input.read(buffer)) != -1) {
+                            output.write(buffer, 0, count);
+                            received += count;
+                            notifyCraftUi("onDownloadProgress", JSONObject.quote(downloadId),
+                                    Long.toString(received), Long.toString(total));
+                        }
+                        output.flush();
+                        if (total > 0 && received != total) throw new IOException("Unduhan tidak lengkap.");
+                    }
+                    if (target.exists() && !target.delete()) throw new IOException("File mod lama tidak dapat diganti.");
+                    if (!partial.renameTo(target)) throw new IOException("Gagal menyimpan file mod.");
+                    notifyCraftUi("onDownloadComplete", JSONObject.quote(downloadId), Long.toString(target.length()));
+                } catch (Throwable error) {
+                    if (partial != null && partial.exists()) partial.delete();
+                    notifyCraftUi("onDownloadError", JSONObject.quote(downloadId),
+                            JSONObject.quote(String.valueOf(error.getMessage())));
+                } finally {
+                    if (connection != null) connection.disconnect();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public boolean deleteModFile(String fileName) {
+            if (fileName == null || !fileName.matches("[A-Za-z0-9._-]{1,180}")
+                    || !fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".jar")) return false;
+            try {
+                File mods = new File(Tools.DIR_GAME_NEW, "mods");
+                File target = new File(mods, fileName);
+                return target.isFile() && target.getCanonicalFile().getParentFile().equals(mods.getCanonicalFile())
+                        && target.delete();
+            } catch (IOException error) {
+                android.util.Log.e("CraftLauncher", "Failed to delete mod", error);
+                return false;
+            }
+        }
+
+'''
+source = source.replace(bridge_anchor, bridge_methods + bridge_anchor, 1)
+JAVA.write_text(source)
+
+# Validate Java 21 ARM64 archive before extraction; retry partial/corrupt downloads.
+jre = APP / "src/main/java/net/kdt/pojavlaunch/NewJREUtil.java"
+if not jre.is_file(): raise SystemExit("NewJREUtil.java missing.")
+js = jre.read_text()
+helper = """
+    private static String sha256File(File file) throws IOException {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            try (FileInputStream input = new FileInputStream(file)) {
+                byte[] buffer = new byte[65536];
+                int count;
+                while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+            }
+            StringBuilder hex = new StringBuilder();
+            for (byte value : digest.digest()) hex.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException error) {
+            throw new IOException("SHA-256 is unavailable", error);
+        }
+    }
+
+"""
+jre_anchor = "    /**\n     * @return whether installation was successful or not\n     */\n    private static void tryDownloadRuntime"
+if jre_anchor not in js: raise SystemExit("JRE method anchor missing.")
+js = js.replace(jre_anchor, helper + jre_anchor, 1)
+old = """            DownloadUtils.downloadFileMonitored(
+                    getJreSource(javaVersion, arch),
+                    outputFile,
+                    null,
+                    monitor
+            );
+            String jreName = "External-" + javaVersion;"""
+new = """            int attempts = 0;
+            while (true) {
+                if (outputFile.exists() && !outputFile.delete())
+                    throw new IOException("Cannot remove incomplete Java runtime archive");
+                try {
+                    DownloadUtils.downloadFileMonitored(
+                            getJreSource(javaVersion, arch), outputFile, null, monitor);
+                    if (javaVersion == 21 && "arm64".equals(arch)) {
+                        final long expectedSize = 28675516L;
+                        final String expectedSha256 = "8d41ec401ee59f7722df60ed991f81ad146e130452804bfdd8a05d3436f7bbfe";
+                        if (outputFile.length() != expectedSize
+                                || !expectedSha256.equals(sha256File(outputFile))) {
+                            throw new IOException("Java 21 ARM64 archive failed integrity verification");
+                        }
+                    }
+                    break;
+                } catch (IOException downloadError) {
+                    if (outputFile.exists()) outputFile.delete();
+                    attempts++;
+                    if (attempts >= 3) throw downloadError;
+                    Log.w("NewJREAuto", "Java runtime download attempt " + attempts + " failed; retrying", downloadError);
+                }
+            }
+            String jreName = "External-" + javaVersion;"""
+if old not in js: raise SystemExit("JRE download block changed; refusing unsafe patch.")
+js = js.replace(old, new, 1)
+jre.write_text(js)
+
+print("Integrated native skin picker, Java 21 archive verification/retry, landscape startup, no WebView copy menu, and mod install/delete.")
