@@ -59,6 +59,9 @@ jobs:
           branch: buildjre8
           name: jre8-pojav
 
+      - name: Install Python image tooling
+        run: python3 -m pip install --user pillow
+
       - name: Prepare Craft Launcher branding and ARM64 build
         run: |
           chmod +x scripts/prepare-engine.sh
