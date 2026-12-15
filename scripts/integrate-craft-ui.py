@@ -390,8 +390,7 @@ source = source.replace(oncreate, oncreate + """
 destroy_anchor = "protected void onDestroy() {"
 if destroy_anchor not in source:
     raise SystemExit("onDestroy anchor missing.")
-result_handler = """@Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+result_handler = """protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == CRAFT_FILE_CHOOSER_REQUEST && mCraftFileChooser != null) {
             Uri[] result = resultCode == RESULT_OK && data != null && data.getData() != null
