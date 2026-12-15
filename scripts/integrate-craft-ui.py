@@ -295,7 +295,7 @@ fields = r'''
                 result.put("installed", installed);
                 return result.toString();
             } catch (Throwable error) {
-                return "{\\"error\\":" + JSONObject.quote(String.valueOf(error.getMessage())) + "}";
+                return "{\"error\":" + JSONObject.quote(String.valueOf(error.getMessage())) + "}";
             }
         }
 
