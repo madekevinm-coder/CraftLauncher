@@ -27,6 +27,17 @@ for folder in (APP / "src/main/res").glob("mipmap-*"):
                 shutil.copy2(UI / "craft_launcher_logo.png", target)
 
 source = JAVA.read_text()
+# The engine Activity is retained, but the user-facing launcher must never expose upstream branding or system bars.
+source = source.replace("return getResources().getConfiguration().orientation == ORIENTATION_PORTRAIT;", "return true;")
+source = source.replace("public boolean setFullscreen() {\n        return false;\n    }", "public boolean setFullscreen() {\n        return true;\n    }")
+fullscreen = """getWindow().getDecorView().setSystemUiVisibility(
+        View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
+        View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);"""
+if "SYSTEM_UI_FLAG_IMMERSIVE_STICKY" not in source:
+    source = source.replace("super.onCreate(savedInstanceState);", "super.onCreate(savedInstanceState);\n        " + fullscreen, 1)
+if "public boolean setFullscreen() {\n        return true;\n    }" not in source:
+    raise SystemExit("Could not enable immersive CraftLauncher Activity.")
 if "class CraftLauncherBridge" in source:
     print("CraftLauncher native bridge already integrated; assets refreshed.")
     raise SystemExit(0)
