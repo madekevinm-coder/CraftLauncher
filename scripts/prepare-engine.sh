@@ -16,11 +16,8 @@ import re, sys
 
 path = Path(sys.argv[1])
 text = path.read_text()
-text, count = re.subn(
-    r"(id ['"]com\\.android\\.(?:application|library)['"] version ['"])9\\.3\\.1(['"] apply false)",
-    r"\\g<1>9.3.3\\g<2>",
-    text
-)
+pattern = r"""(id ['"]com\.android\.(?:application|library)['"] version ['"])9\.3\.1(['"] apply false)"""
+text, count = re.subn(pattern, r"\g<1>9.3.3\g<2>", text)
 if count != 2:
     raise SystemExit(f"Expected exactly 2 Android Gradle plugin declarations; patched {count}.")
 if "version '9.3.3' apply false" not in text:
