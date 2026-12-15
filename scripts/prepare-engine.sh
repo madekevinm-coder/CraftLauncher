@@ -200,15 +200,12 @@ multi.write_text(data)
 
 download = base / "utils/DownloadUtils.java"
 data = download.read_text()
-pattern = re.compile(
-    r"        HttpURLConnection conn = \\(HttpURLConnection\\) new URL\\(urlInput\\)\\.openConnection\\(\\);\n"
-    r".*?"
-    r"        \\} catch \\(IOException e\\) \\{\n"
-    r"            throw new IOException\\(\\\"Unable to download from \\\" \\+ urlInput, e\\);\n"
-    r"        \\}",
-    re.S
-)
-replacement = """        HttpURLConnection conn = (HttpURLConnection) new URL(urlInput).openConnection();
+start_download = data.index("    public static void downloadFileMonitored(")
+end_download = data.index("    public static <T> T downloadStringCached", start_download)
+replacement = """    public static void downloadFileMonitored(String urlInput, File outputFile, @Nullable byte[] buffer,
+                                             Tools.DownloaderFeedback monitor) throws IOException {
+        FileUtils.ensureParentDirectory(outputFile);
+        HttpURLConnection conn = (HttpURLConnection) new URL(urlInput).openConnection();
         conn.setInstanceFollowRedirects(true);
         conn.setRequestProperty("User-Agent", USER_AGENT);
         conn.setRequestProperty("Accept", "application/octet-stream");
@@ -240,13 +237,13 @@ replacement = """        HttpURLConnection conn = (HttpURLConnection) new URL(ur
             throw new IOException("Unable to download from " + urlInput, e);
         } finally {
             conn.disconnect();
-        }"""
-data2, count = pattern.subn(lambda _: replacement, data, count=1)
-if count == 1:
-    download.write_text(data2)
-elif "conn.setRequestProperty(\\"Accept\\", \\"application/octet-stream\\")" not in data:
-    raise SystemExit("Unexpected DownloadUtils implementation.")
-    
+        }
+    }
+
+"""
+data = data[:start_download] + replacement + data[end_download:]
+download.write_text(data)
+
 progress = base / "progresskeeper/DownloaderProgressWrapper.java"
 data = progress.read_text()
 old = """        ProgressKeeper.submitProgress(mProgressRecord, (int) Math.max((float)curr/max*100,0), mProgressString, va);"""
