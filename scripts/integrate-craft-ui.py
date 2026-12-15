@@ -61,6 +61,9 @@ imports = [
     "import net.kdt.pojavlaunch.value.launcherprofiles.MinecraftProfile;",
     "import net.kdt.pojavlaunch.value.MinecraftAccount;",
     "import org.json.JSONObject;",
+    "import android.util.Base64;",
+    "import java.io.FileOutputStream;",
+    "import java.nio.charset.StandardCharsets;",
 ]
 package_line = "package net.kdt.pojavlaunch;"
 if package_line not in source:
@@ -71,6 +74,7 @@ source = source.replace(package_line, package_line + "\n\n" + "\n".join(missing_
 field_anchor = "public static final String SETTING_FRAGMENT_TAG = \"SETTINGS_FRAGMENT\";"
 fields = r'''
     private WebView mCraftWebView;
+    private boolean mCraftGameLaunchPending = false;
 
     private final ProgressListener mCraftProgressListener = new ProgressListener() {
         @Override public void onProgressStarted() {
@@ -148,14 +152,9 @@ fields = r'''
             notifyCraftUi("onInstallError", JSONObject.quote("Buat dan simpan akun lokal Craft Launcher terlebih dahulu."));
             return;
         }
-        if (!Tools.isOnline(this)) {
-            notifyCraftUi("onInstallError", JSONObject.quote("Koneksi internet diperlukan untuk mengunduh Minecraft."));
-            return;
-        }
-
         final String normalized = AsyncMinecraftDownloader.normalizeVersionId(requestedVersion);
         JMinecraftVersionList.Version versionInfo = AsyncMinecraftDownloader.getListedVersion(normalized);
-        if (versionInfo == null) {
+        if (versionInfo == null && Tools.isOnline(this)) {
             notifyCraftUi("onInstallProgress", "0", JSONObject.quote("Memuat daftar versi resmi Minecraft..."));
             new AsyncVersionList().getVersionList(versions -> {
                 ExtraCore.setValue(ExtraConstants.RELEASE_TABLE, versions);
@@ -233,6 +232,7 @@ fields = r'''
         @JavascriptInterface
         public void setImmersiveLandscape(boolean enabled) {
             runOnUiThread(() -> {
+                if (enabled) mCraftGameLaunchPending = true;
                 setRequestedOrientation(enabled ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
                 if (enabled) {
@@ -243,6 +243,37 @@ fields = r'''
                     getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
                 }
             });
+        }
+
+        @JavascriptInterface
+        public boolean saveLocalSkin(String username, String base64Png) {
+            if (username == null || !username.matches("[A-Za-z0-9_]{3,16}")
+                    || base64Png == null || base64Png.length() > 3_000_000) return false;
+            try {
+                byte[] png = Base64.decode(base64Png, Base64.DEFAULT);
+                if (png.length < 8 || png.length > 2_000_000
+                        || (png[0] & 0xff) != 0x89 || png[1] != 0x50
+                        || png[2] != 0x4e || png[3] != 0x47) return false;
+                File skinDirectory = new File(Tools.DIR_GAME_NEW, "CustomSkinLoader/LocalSkin/skins");
+                if (!skinDirectory.exists() && !skinDirectory.mkdirs()) return false;
+                File skinFile = new File(skinDirectory, username + ".png");
+                try (FileOutputStream output = new FileOutputStream(skinFile)) {
+                    output.write(png); output.flush();
+                }
+                File config = new File(Tools.DIR_GAME_NEW, "CustomSkinLoader/CustomSkinLoader.json");
+                File configDirectory = config.getParentFile();
+                if (configDirectory != null && !configDirectory.exists()) configDirectory.mkdirs();
+                if (!config.exists()) {
+                    String json = "{\\"enable\\":true,\\"loadlist\\":[{\\"name\\":\\"LocalSkin\\",\\"type\\":\\"Legacy\\",\\"root\\":\\"LocalSkin/\\"}]}";
+                    try (FileOutputStream output = new FileOutputStream(config)) {
+                        output.write(json.getBytes(StandardCharsets.UTF_8)); output.flush();
+                    }
+                }
+                return skinFile.isFile() && skinFile.length() == png.length;
+            } catch (Throwable error) {
+                android.util.Log.e("CraftLauncher", "Failed to save local skin", error);
+                return false;
+            }
         }
 
         @JavascriptInterface
@@ -276,4 +307,29 @@ source = source.replace(destroy_anchor, destroy_anchor + """
 """, 1)
 
 JAVA.write_text(source)
-print("Integrated CraftLauncher WebView UI and native Minecraft download/auto-launch bridge.")
+
+# Local/offline accounts must still download a missing version when online.
+DOWNLOADER = APP / "src/main/java/net/kdt/pojavlaunch/tasks/MinecraftDownloader.java"
+if not DOWNLOADER.is_file():
+    raise SystemExit("Pinned MinecraftDownloader.java was not found.")
+downloader_source = DOWNLOADER.read_text()
+old_condition = "if(isLocalProfile || !isOnline) {"
+if old_condition in downloader_source:
+    downloader_source = downloader_source.replace(old_condition, "if(!isOnline) {", 1)
+elif "if(!isOnline) {" not in downloader_source:
+    raise SystemExit("MinecraftDownloader local-profile branch changed; refusing unsafe patch.")
+DOWNLOADER.write_text(downloader_source)
+
+# Keep launcher UI orientation normal; request immersive landscape only for gameplay.
+on_resume_anchor = "protected void onResume() {\n        super.onResume();"
+if source.count(on_resume_anchor) != 1:
+    raise SystemExit("LauncherActivity onResume anchor not unique.")
+source = source.replace(on_resume_anchor, on_resume_anchor + """
+        if (mCraftGameLaunchPending) {
+            mCraftGameLaunchPending = false;
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+        }
+""", 1)
+JAVA.write_text(source)
+print("Integrated CraftLauncher UI, local-skin storage, online downloads for local accounts, and game-only landscape mode.")
