@@ -264,7 +264,7 @@ fields = r'''
                 File configDirectory = config.getParentFile();
                 if (configDirectory != null && !configDirectory.exists()) configDirectory.mkdirs();
                 if (!config.exists()) {
-                    String json = "{\\"enable\\":true,\\"loadlist\\":[{\\"name\\":\\"LocalSkin\\",\\"type\\":\\"Legacy\\",\\"root\\":\\"LocalSkin/\\"}]}";
+                    String json = "{\"enable\":true,\"loadlist\":[{\"name\":\"LocalSkin\",\"type\":\"Legacy\",\"root\":\"LocalSkin/\"}]}";
                     try (FileOutputStream output = new FileOutputStream(config)) {
                         output.write(json.getBytes(StandardCharsets.UTF_8)); output.flush();
                     }
