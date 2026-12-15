@@ -92,7 +92,8 @@ fields = r'''
     };
 
     private void notifyCraftUi(String callback, String... args) {
-        if (mCraftWebView == null) return;
+        final WebView target = mCraftWebView;
+        if (target == null || isFinishing()) return;
         StringBuilder call = new StringBuilder("window.CraftLauncher && window.CraftLauncher.")
                 .append(callback).append("(");
         for (int i = 0; i < args.length; i++) {
@@ -101,7 +102,15 @@ fields = r'''
         }
         call.append(");");
         final String javascript = call.toString();
-        mCraftWebView.post(() -> mCraftWebView.evaluateJavascript(javascript, null));
+        target.post(() -> {
+            // The Activity may be destroyed while an asynchronous download callback is pending.
+            if (mCraftWebView != target || isFinishing()) return;
+            try {
+                target.evaluateJavascript(javascript, null);
+            } catch (Throwable error) {
+                android.util.Log.w("CraftLauncher", "Skipping UI callback after WebView shutdown", error);
+            }
+        });
     }
 
     private final androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks mCraftAuthCallback =
