@@ -475,6 +475,108 @@ new="""            int attempts = 0;
 if old not in s: raise SystemExit("JRE download block changed; refusing unsafe patch")
 s=s.replace(old,new,1)
 p.write_text(s)
+
+# Install Modrinth downloads into the real Minecraft mods directory and support removal.
+python3 - <<'PY'
+from pathlib import Path
+p=Path("engine/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/LauncherActivity.java")
+s=p.read_text()
+imports=[
+ "import java.net.HttpURLConnection;",
+ "import java.net.URL;",
+ "import java.io.InputStream;",
+ "import java.util.concurrent.ExecutorService;",
+ "import java.util.concurrent.Executors;",
+]
+anchor="package net.kdt.pojavlaunch;"
+s=s.replace(anchor,anchor+"\n"+"\n".join(x for x in imports if x not in s),1)
+field="private WebView mCraftWebView;"
+if field not in s: raise SystemExit("WebView field missing for mod download executor")
+s=s.replace(field,field+"\n    private final ExecutorService mCraftModExecutor = Executors.newSingleThreadExecutor();",1)
+anchor="""        @JavascriptInterface
+        public void showMessage(String message) {"""
+methods=r'''
+        @JavascriptInterface
+        public void downloadFile(String fileUrl, String fileName, String downloadId, String contentType) {
+            if (fileUrl == null || fileName == null || downloadId == null
+                    || !fileName.matches("[A-Za-z0-9._-]{1,180}")
+                    || !fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".jar")
+                    || !("mod".equals(contentType))) {
+                notifyCraftUi("onDownloadError", JSONObject.quote(downloadId), JSONObject.quote("File mod tidak valid."));
+                return;
+            }
+            mCraftModExecutor.execute(() -> {
+                HttpURLConnection connection = null;
+                File partial = null;
+                try {
+                    URL url = new URL(fileUrl);
+                    if (!"https".equalsIgnoreCase(url.getProtocol())
+                            || !("cdn.modrinth.com".equalsIgnoreCase(url.getHost())
+                                || url.getHost().endsWith(".modrinth.com"))) {
+                        throw new IOException("Sumber unduhan mod tidak diizinkan.");
+                    }
+                    File mods = new File(Tools.DIR_GAME_NEW, "mods");
+                    if (!mods.exists() && !mods.mkdirs()) throw new IOException("Folder mods tidak dapat dibuat.");
+                    File target = new File(mods, fileName);
+                    partial = new File(mods, fileName + ".part");
+                    connection = (HttpURLConnection) url.openConnection();
+                    connection.setConnectTimeout(20000);
+                    connection.setReadTimeout(30000);
+                    connection.setInstanceFollowRedirects(true);
+                    connection.setRequestProperty("User-Agent", "CraftLauncher/0.1");
+                    connection.connect();
+                    int status = connection.getResponseCode();
+                    if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
+                    long total = connection.getContentLengthLong();
+                    try (InputStream input = connection.getInputStream();
+                         FileOutputStream output = new FileOutputStream(partial)) {
+                        byte[] buffer = new byte[65536];
+                        long received = 0;
+                        int count;
+                        while ((count = input.read(buffer)) != -1) {
+                            output.write(buffer, 0, count);
+                            received += count;
+                            notifyCraftUi("onDownloadProgress", JSONObject.quote(downloadId),
+                                    Long.toString(received), Long.toString(total));
+                        }
+                        output.flush();
+                        if (total > 0 && received != total) throw new IOException("Unduhan tidak lengkap.");
+                    }
+                    if (target.exists() && !target.delete()) throw new IOException("File mod lama tidak dapat diganti.");
+                    if (!partial.renameTo(target)) throw new IOException("Gagal menyimpan file mod.");
+                    notifyCraftUi("onDownloadComplete", JSONObject.quote(downloadId), Long.toString(target.length()));
+                } catch (Throwable error) {
+                    if (partial != null && partial.exists()) partial.delete();
+                    notifyCraftUi("onDownloadError", JSONObject.quote(downloadId),
+                            JSONObject.quote(String.valueOf(error.getMessage())));
+                } finally {
+                    if (connection != null) connection.disconnect();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public boolean deleteModFile(String fileName) {
+            if (fileName == null || !fileName.matches("[A-Za-z0-9._-]{1,180}")
+                    || !fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".jar")) return false;
+            try {
+                File mods = new File(Tools.DIR_GAME_NEW, "mods");
+                File target = new File(mods, fileName);
+                return target.isFile() && target.getCanonicalFile().getParentFile().equals(mods.getCanonicalFile())
+                        && target.delete();
+            } catch (IOException error) {
+                android.util.Log.e("CraftLauncher", "Failed to delete mod", error);
+                return false;
+            }
+        }
+
+'''
+if anchor not in s: raise SystemExit("Bridge insertion anchor missing")
+s=s.replace(anchor,methods+anchor,1)
+p.write_text(s)
+print("Added real Modrinth JAR download and delete operations in Minecraft/mods.")
+PY
+
 print("Added verified/retried Java 21 ARM64 download and native Android image chooser.")
 PY
 
