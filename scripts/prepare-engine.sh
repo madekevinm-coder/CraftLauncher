@@ -7,6 +7,28 @@ test -f "$ENGINE_GRADLE" || {
   exit 1
 }
 
+# The pinned upstream snapshot requests AGP 9.3.1, which is not resolving
+# reliably from Google's plugin repository in CI. Pin the published patch
+# release 9.3.3 for both Android plugins before Gradle configuration.
+python3 - "engine/build.gradle" <<'PY'
+from pathlib import Path
+import re, sys
+
+path = Path(sys.argv[1])
+text = path.read_text()
+text, count = re.subn(
+    r"(id ['"]com\\.android\\.(?:application|library)['"] version ['"])9\\.3\\.1(['"] apply false)",
+    r"\\g<1>9.3.3\\g<2>",
+    text
+)
+if count != 2:
+    raise SystemExit(f"Expected exactly 2 Android Gradle plugin declarations; patched {count}.")
+if "version '9.3.3' apply false" not in text:
+    raise SystemExit("AGP 9.3.3 pin verification failed.")
+path.write_text(text)
+print("Pinned Android Gradle Plugin 9.3.3 (application + library).")
+PY
+
 python3 - "$ENGINE_GRADLE" <<'PY'
 from pathlib import Path
 import sys
