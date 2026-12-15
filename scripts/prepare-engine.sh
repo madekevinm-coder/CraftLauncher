@@ -177,4 +177,17 @@ if strings.exists():
 print("CraftLauncher adaptive and legacy launcher icons replaced.")
 PY
 
+# Give Minecraft data its own CraftLauncher directory instead of the upstream Amethyst path.
+python3 - <<'PY'
+from pathlib import Path
+path = Path("engine/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/Tools.java")
+text = path.read_text()
+old = '"/games/Amethyst"'
+new = '"/games/CraftLauncher"'
+if old not in text:
+    raise SystemExit("Expected upstream game directory was not found.")
+path.write_text(text.replace(old, new, 1))
+print("Minecraft game data directory renamed to /games/CraftLauncher.")
+PY
+
 python3 scripts/integrate-craft-ui.py
