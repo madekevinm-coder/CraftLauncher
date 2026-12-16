@@ -1,4 +1,4 @@
-name: Craft Launcher Android APK
+name: CLauncher Android APK
 # Rebuild after the bundled Java 21 IOException handling fix.
 
 on:
@@ -24,7 +24,7 @@ jobs:
         run: |
           mkdir -p /tmp/craft-source
           curl -fL -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/madekevinm-coder/CraftLauncher/zipball/${SOURCE_SHA}" \
+            "https://api.github.com/repos/madekevinm-coder/CLauncher/zipball/${SOURCE_SHA}" \
             -o /tmp/craft-source.zip
           unzip -q /tmp/craft-source.zip -d /tmp/craft-source
           SOURCE_DIR="$(find /tmp/craft-source -mindepth 1 -maxdepth 1 -type d -print -quit)"
@@ -93,14 +93,14 @@ jobs:
           cd ..
           APK="$(find engine/app_pojavlauncher/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
           test -n "$APK"
-          cp "$APK" out/CraftLauncher-arm64-debug.apk
-          sha256sum out/CraftLauncher-arm64-debug.apk > out/CraftLauncher-arm64-debug.sha256
+          cp "$APK" out/CLauncher-arm64-debug.apk
+          sha256sum out/CLauncher-arm64-debug.apk > out/CLauncher-arm64-debug.sha256
 
       - name: Upload installable debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: CraftLauncher-arm64-debug
-          path: out/CraftLauncher-arm64-debug.*
+          name: CLauncher-arm64-debug
+          path: out/CLauncher-arm64-debug.*
           if-no-files-found: error
           retention-days: 30
 
@@ -108,10 +108,10 @@ jobs:
         if: github.ref == 'refs/heads/integrate/amethyst-engine'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: craftlauncher-v0.1.0
+          tag_name: clauncher-v0.1.0
           target_commitish: ${{ github.sha }}
-          name: CraftLauncher v0.1.0
+          name: CLauncher v0.1.0
           generate_release_notes: true
           files: |
-            out/CraftLauncher-arm64-debug.apk
-            out/CraftLauncher-arm64-debug.sha256
+            out/CLauncher-arm64-debug.apk
+            out/CLauncher-arm64-debug.sha256
