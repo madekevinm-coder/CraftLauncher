@@ -295,11 +295,9 @@ new_ensure = """    public static <T> T ensureSha1(File outputFile, @Nullable St
         for (int attempt = 1; attempt <= 5; attempt++) {
             if (verifyFile(outputFile, sha1)) return null;
 
-            // Never let a truncated response be reused as a completed Minecraft asset.
-            if (outputFile.exists() && !outputFile.delete()) {
-                throw new IOException("Cannot remove incomplete download: " + outputFile.getAbsolutePath());
-            }
-
+            // downloadFileMonitored opens the destination with FileOutputStream(false),
+            // atomically truncating the stale object. Do not delete it: Android may
+            // reject File.delete() for an otherwise writable app-owned asset file.
             try {
                 T result = downloadFile(downloadFunction);
                 if (verifyFile(outputFile, sha1)) return result;
@@ -307,10 +305,6 @@ new_ensure = """    public static <T> T ensureSha1(File outputFile, @Nullable St
                         "SHA-1 verification failed on attempt " + attempt + " of 5");
             } catch (IOException error) {
                 lastError = error;
-            }
-
-            if (outputFile.exists() && !outputFile.delete()) {
-                throw new IOException("Cannot remove failed download: " + outputFile.getAbsolutePath(), lastError);
             }
 
             if (attempt < 5) {
