@@ -49,6 +49,19 @@ jobs:
           chmod +x scripts/fetch-engine.sh
           bash scripts/fetch-engine.sh
 
+      - name: Bundle verified Java 21 ARM64 runtime
+        run: |
+          set -euo pipefail
+          JRE_DIR="engine/app_pojavlauncher/src/main/assets/components/jre-21"
+          mkdir -p "$JRE_DIR"
+          JRE_FILE="$JRE_DIR/jre21-android-arm64.tar.xz"
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 3 \
+            --connect-timeout 30 --max-time 600 \
+            "https://github.com/AngelAuraMC/angelauramc-openjdk-build/releases/download/download_jre21/jre21-android-arm64.tar.xz" \
+            --output "$JRE_FILE"
+          test "$(stat -c%s "$JRE_FILE")" = "28675516"
+          echo "8d41ec401ee59f7722df60ed991f81ad146e130452804bfdd8a05d3436f7bbfe  $JRE_FILE" | sha256sum --check -
+
       - name: Download upstream JRE 8 bootstrap artifact
         uses: dawidd6/action-download-artifact@v9
         with:
@@ -66,6 +79,7 @@ jobs:
         run: |
           chmod +x scripts/prepare-engine.sh
           bash scripts/prepare-engine.sh
+          python3 scripts/integrate-bundled-java21.py
           chmod +x engine/gradlew
           chmod +x engine/scripts/languagelist_updater.sh
           bash engine/scripts/languagelist_updater.sh
