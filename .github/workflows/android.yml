@@ -105,12 +105,12 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub Release
-        if: github.ref == 'refs/heads/integrate/amethyst-engine'
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: clauncher-v0.1.0
+          tag_name: ${{ github.ref_name }}
           target_commitish: ${{ github.sha }}
-          name: CLauncher v0.1.0
+          name: CLauncher ${{ github.ref_name }}
           generate_release_notes: true
           files: |
             out/CLauncher-arm64-debug.apk
