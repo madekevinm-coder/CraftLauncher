@@ -23,7 +23,7 @@ insert = needle + '''
                     throw new IOException("Bundled Java 21 failed runtime validation.");
                 }
                 return;
-            } catch (java.io.FileNotFoundException missingBundledRuntime) {
+            } catch (IOException missingBundledRuntime) {
                 Log.w("NewJREUtil", "Bundled Java 21 asset is absent; using verified network downloader.",
                         missingBundledRuntime);
             }
