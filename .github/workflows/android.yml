@@ -24,7 +24,7 @@ jobs:
         run: |
           mkdir -p /tmp/craft-source
           curl -fL -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/madekevinm-coder/CLauncher/zipball/${SOURCE_SHA}" \
+            "https://api.github.com/repos/madekevinm-coder/CraftLauncher/zipball/${SOURCE_SHA}" \
             -o /tmp/craft-source.zip
           unzip -q /tmp/craft-source.zip -d /tmp/craft-source
           SOURCE_DIR="$(find /tmp/craft-source -mindepth 1 -maxdepth 1 -type d -print -quit)"
