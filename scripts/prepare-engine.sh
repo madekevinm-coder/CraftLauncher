@@ -7,8 +7,8 @@ test -f "$ENGINE_GRADLE" || {
   exit 1
 }
 
-# The pinned upstream snapshot requests AGP 9.3.1 in both the root and
-# app module build files. Keep every Android plugin declaration on 9.3.1.
+# The pinned upstream snapshot requests unpublished AGP 9.3.1. Use published
+# AGP 9.3.0, which supports this Gradle 9.6.1 build and Android API 37.
 python3 - <<'PY'
 from pathlib import Path
 import re
@@ -20,7 +20,7 @@ patched = 0
 for path in Path("engine").rglob("*"):
     if path.is_file() and path.suffix in (".gradle", ".kts"):
         original = path.read_text(errors="replace")
-        updated, count = pattern.subn(r"\g<1>9.3.1\g<2>", original)
+        updated, count = pattern.subn(r"\g<1>9.3.0\g<2>", original)
         if count:
             path.write_text(updated)
             patched += count
@@ -34,9 +34,9 @@ for path in Path("engine").rglob("*"):
             r"""id\s+['"]com\.android\.(?:application|library)['"]\s+version\s+['"]([^'"]+)['"]""",
             data
         )
-        if any(version != "9.3.1" for version in matches):
+        if any(version != "9.3.0" for version in matches):
             raise SystemExit(f"Unexpected Android Gradle Plugin version remains in {path}: {matches}")
-print(f"Verified {patched} Android Gradle Plugin declaration(s) at version 9.3.1.")
+print(f"Verified {patched} Android Gradle Plugin declaration(s) at version 9.3.0.")
 PY
 
 # Ensure plugin transitive dependencies can resolve from Maven Central as well as Google/Plugin Portal.
