@@ -242,6 +242,69 @@ replacement = """    public static void downloadFileMonitored(String urlInput, F
 
 """
 data = data[:start_download] + replacement + data[end_download:]
+old_ensure = """    public static <T> T ensureSha1(File outputFile, @Nullable String sha1, Callable<T> downloadFunction) throws IOException {
+        // Skip if needed
+        if(sha1 == null) {
+            // If the file exists and we don't know it's SHA1, don't try to redownload it.
+            if(outputFile.exists()) return null;
+            else return downloadFile(downloadFunction);
+        }
+
+        int attempts = 0;
+        boolean fileOkay = verifyFile(outputFile, sha1);
+        T result = null;
+        while (attempts < 5 && !fileOkay){
+            attempts++;
+            downloadFile(downloadFunction);
+            fileOkay = verifyFile(outputFile, sha1);
+        }
+        if(!fileOkay) throw new SHA1VerificationException("SHA1 verifcation failed after 5 download attempts");
+        return result;
+    }"""
+new_ensure = """    public static <T> T ensureSha1(File outputFile, @Nullable String sha1, Callable<T> downloadFunction) throws IOException {
+        if (sha1 == null) {
+            if (outputFile.exists()) return null;
+            return downloadFile(downloadFunction);
+        }
+
+        IOException lastError = null;
+        for (int attempt = 1; attempt <= 5; attempt++) {
+            if (verifyFile(outputFile, sha1)) return null;
+
+            // Never let a truncated response be reused as a completed Minecraft asset.
+            if (outputFile.exists() && !outputFile.delete()) {
+                throw new IOException("Cannot remove incomplete download: " + outputFile.getAbsolutePath());
+            }
+
+            try {
+                T result = downloadFile(downloadFunction);
+                if (verifyFile(outputFile, sha1)) return result;
+                lastError = new SHA1VerificationException(
+                        "SHA-1 verification failed on attempt " + attempt + " of 5");
+            } catch (IOException error) {
+                lastError = error;
+            }
+
+            if (outputFile.exists() && !outputFile.delete()) {
+                throw new IOException("Cannot remove failed download: " + outputFile.getAbsolutePath(), lastError);
+            }
+
+            if (attempt < 5) {
+                try {
+                    Thread.sleep(700L * attempt);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Minecraft download retry was interrupted.", interrupted);
+                }
+            }
+        }
+
+        throw new IOException("Download failed after 5 attempts; last error: "
+                + (lastError == null ? "unknown error" : lastError.getMessage()), lastError);
+    }"""
+if old_ensure not in data:
+    raise SystemExit("Unexpected upstream ensureSha1 implementation; refusing unsafe patch.")
+data = data.replace(old_ensure, new_ensure, 1)
 download.write_text(data)
 
 progress = base / "progresskeeper/DownloaderProgressWrapper.java"
