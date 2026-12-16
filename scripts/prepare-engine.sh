@@ -39,7 +39,31 @@ for path in Path("engine").rglob("*"):
 print(f"Verified {patched} Android Gradle Plugin declaration(s) at version 9.3.1.")
 PY
 
-# Keep upstream pluginManagement repositories and marker resolution unchanged.
+# Ensure plugin transitive dependencies can resolve from Maven Central as well as Google/Plugin Portal.
+python3 - <<'PY'
+from pathlib import Path
+path = Path("engine/settings.gradle")
+text = path.read_text()
+block = """pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        google()
+    }
+}"""
+patched = """pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        google()
+        mavenCentral()
+    }
+}"""
+if block in text:
+    text = text.replace(block, patched, 1)
+elif "pluginManagement" in text and "mavenCentral()" not in text.split("dependencyResolutionManagement", 1)[0]:
+    raise SystemExit("Unexpected Gradle pluginManagement repository layout.")
+path.write_text(text)
+print("Added Maven Central to Gradle plugin repositories.")
+PY
 
 python3 - "$ENGINE_GRADLE" <<'PY'
 from pathlib import Path
