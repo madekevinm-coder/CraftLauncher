@@ -1,4 +1,5 @@
 name: Craft Launcher Android APK
+# Rebuild after the bundled Java 21 IOException handling fix.
 
 on:
   workflow_dispatch:
