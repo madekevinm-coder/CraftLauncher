@@ -73,30 +73,30 @@ path = Path(sys.argv[1])
 text = path.read_text()
 
 # Keep the upstream Java namespace intact, but give the installed application
-# its own CraftLauncher package identity and authorities.
+# its own CLauncher package identity and authorities.
 text = text.replace(
     'applicationId "org.angelauramc.amethyst"',
-    'applicationId "com.madekevinm.craftlauncher"'
+    'applicationId "com.madekevinm.clauncher"'
 )
 replacements = {
     'resValue "string", "app_name", "Amethyst (Debug)"':
-        'resValue "string", "app_name", "Craft Launcher"',
+        'resValue "string", "app_name", "CLauncher"',
     'resValue "string", "app_short_name", "Amethyst (Debug)"':
-        'resValue "string", "app_short_name", "Craft Launcher"',
+        'resValue "string", "app_short_name", "CLauncher"',
     'resValue "string", "app_name", "Amethyst"':
-        'resValue "string", "app_name", "Craft Launcher"',
+        'resValue "string", "app_name", "CLauncher"',
     'resValue "string", "app_short_name", "Amethyst"':
-        'resValue "string", "app_short_name", "Craft Launcher"',
+        'resValue "string", "app_short_name", "CLauncher"',
     "'org.angelauramc.amethyst.debug'":
-        "'com.madekevinm.craftlauncher.debug'",
+        "'com.madekevinm.clauncher.debug'",
     "'org.angelauramc.amethyst'":
-        "'com.madekevinm.craftlauncher'",
+        "'com.madekevinm.clauncher'",
     "'org.angelauramc.amethyst.scoped.gamefolder.debug'":
-        "'com.madekevinm.craftlauncher.scoped.gamefolder.debug'",
+        "'com.madekevinm.clauncher.scoped.gamefolder.debug'",
     "'org.angelauramc.amethyst.scoped.controlfolder.debug'":
-        "'com.madekevinm.craftlauncher.scoped.controlfolder.debug'",
+        "'com.madekevinm.clauncher.scoped.controlfolder.debug'",
     "'org.angelauramc.amethyst.scoped.gamefolder'":
-        "'com.madekevinm.craftlauncher.scoped.gamefolder'",
+        "'com.madekevinm.clauncher.scoped.gamefolder'",
 }
 for old, new in replacements.items():
     text = text.replace(old, new)
@@ -120,15 +120,15 @@ if "abiFilters 'arm64-v8a'" not in text:
     text = text.replace(needle, needle + "\n        ndk { abiFilters 'arm64-v8a' }", 1)
 
 required = [
-    'applicationId "com.madekevinm.craftlauncher"',
-    'resValue "string", "app_name", "Craft Launcher"',
-    "'com.madekevinm.craftlauncher.debug'",
-    "'com.madekevinm.craftlauncher.scoped.gamefolder.debug'",
+    'applicationId "com.madekevinm.clauncher"',
+    'resValue "string", "app_name", "CLauncher"',
+    "'com.madekevinm.clauncher.debug'",
+    "'com.madekevinm.clauncher.scoped.gamefolder.debug'",
 ]
 if any(x not in text for x in required):
     raise SystemExit("CraftLauncher package/label/provider patch incomplete.")
 path.write_text(text)
-print("Prepared CraftLauncher package identity, label, authorities and arm64-v8a ABI.")
+print("Prepared CLauncher package identity, label, authorities and arm64-v8a ABI.")
 PY
 
 # Replace Amethyst adaptive/legacy launcher artwork with the approved CraftLauncher logo.
@@ -170,11 +170,11 @@ for folder in (app / "src/main/res").glob("mipmap-*"):
 strings = app / "src/main/res/values/strings.xml"
 if strings.exists():
     data = strings.read_text()
-    data = data.replace("Amethyst has unexpectedly crashed", "Craft Launcher mengalami gangguan")
+    data = data.replace("Amethyst has unexpectedly crashed", "CLauncher mengalami gangguan")
     data = data.replace('<string name="app_name" translatable="false">Amethyst</string>',
-                        '<string name="app_name" translatable="false">Craft Launcher</string>')
+                        '<string name="app_name" translatable="false">CLauncher</string>')
     data = data.replace('<string name="error_fatal">Amethyst has unexpectedly crashed</string>',
-                        '<string name="error_fatal">Craft Launcher mengalami gangguan</string>')
+                        '<string name="error_fatal">CLauncher mengalami gangguan</string>')
     strings.write_text(data)
 print("CraftLauncher adaptive and legacy launcher icons replaced.")
 PY
@@ -191,9 +191,9 @@ if old not in text:
 text = text.replace(old, new, 1)
 old_default = '"/games/Amethyst"'
 if old_default in text:
-    text = text.replace(old_default, '"/games/CraftLauncher"', 1)
+    text = text.replace(old_default, '"/games/CLauncher"', 1)
 path.write_text(text)
-print("Minecraft game data directory renamed to /games/CraftLauncher.")
+print("Minecraft game data directory renamed to /games/CLauncher.")
 PY
 
 # Harden runtime downloads, verify the official ARM64 JRE21 release, and fix tar links.
